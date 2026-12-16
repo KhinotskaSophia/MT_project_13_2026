@@ -1,0 +1,3485 @@
+ARM GAS  C:\Users\KhSof\AppData\Local\Temp\ccNilIUG.s 			page 1
+
+
+   1              		.syntax unified
+   2              		.cpu cortex-m3
+   3              		.fpu softvfp
+   4              		.eabi_attribute 20, 1
+   5              		.eabi_attribute 21, 1
+   6              		.eabi_attribute 23, 3
+   7              		.eabi_attribute 24, 1
+   8              		.eabi_attribute 25, 1
+   9              		.eabi_attribute 26, 1
+  10              		.eabi_attribute 30, 1
+  11              		.eabi_attribute 34, 1
+  12              		.eabi_attribute 18, 4
+  13              		.thumb
+  14              		.syntax unified
+  15              		.file	"main.c"
+  16              		.text
+  17              	.Ltext0:
+  18              		.cfi_sections	.debug_frame
+  19              		.section	.text.ISR_UART_Handler,"ax",%progbits
+  20              		.align	2
+  21              		.global	ISR_UART_Handler
+  22              		.thumb
+  23              		.thumb_func
+  24              		.type	ISR_UART_Handler, %function
+  25              	ISR_UART_Handler:
+  26              	.LFB67:
+  27              		.file 1 "main.c"
+   1:main.c        **** #include "project.h"
+   2:main.c        **** #include <stdio.h>
+   3:main.c        **** #include <stdlib.h>
+   4:main.c        **** #include <string.h>
+   5:main.c        **** #include <stdbool.h>
+   6:main.c        **** 
+   7:main.c        **** // ФІЗИЧНІ КОНСТАНТИ ПЛАТФОРМИ  
+   8:main.c        **** #define WHEEL_DIAMETER_CM   6.5f      
+   9:main.c        **** #define PI_VAL              3.1415926f
+  10:main.c        **** #define WHEEL_CIRCUMF_CM    (PI_VAL * WHEEL_DIAMETER_CM)
+  11:main.c        **** #define PULSES_PER_REV      20.0f      
+  12:main.c        **** #define CM_PER_PULSE        (WHEEL_CIRCUMF_CM / PULSES_PER_REV) 
+  13:main.c        **** 
+  14:main.c        **** // НАЛАШТУВАННЯ РУХУ ТА ЗАХИСТУ  
+  15:main.c        **** #define PWM_SPEED_LEFT      130         
+  16:main.c        **** #define PWM_SPEED_RIGHT     130         
+  17:main.c        **** #define MAX_DIST_CM         600.0f     
+  18:main.c        **** #define STALL_TIMEOUT_TICKS 10        
+  19:main.c        **** 
+  20:main.c        **** // ГЛОБАЛЬНІ ЗМІННІ  
+  21:main.c        **** #define RX_BUF_SIZE 32
+  22:main.c        **** volatile char rxBuffer[RX_BUF_SIZE];
+  23:main.c        **** volatile uint8_t rxIndex = 0;
+  24:main.c        **** volatile bool cmdReady = false;
+  25:main.c        **** 
+  26:main.c        **** volatile bool isMoving = false;         
+  27:main.c        **** volatile uint16_t stallTicks = 0;       
+  28:main.c        **** volatile uint16_t prevPulses = 0;     
+  29:main.c        **** volatile bool diagPrintFlag = false;    
+  30:main.c        **** volatile uint8_t diagDivider = 0;
+ARM GAS  C:\Users\KhSof\AppData\Local\Temp\ccNilIUG.s 			page 2
+
+
+  31:main.c        **** 
+  32:main.c        **** float targetDistanceCm = 0.0f;          
+  33:main.c        **** uint16_t targetPulses = 0;             
+  34:main.c        **** 
+  35:main.c        **** void Motors_Forward(void) {
+  36:main.c        ****     Pin_IN1_Write(0);
+  37:main.c        ****     Pin_IN2_Write(1);
+  38:main.c        ****     Pin_IN3_Write(1);
+  39:main.c        ****     Pin_IN4_Write(0);
+  40:main.c        **** 
+  41:main.c        ****     PWM_WriteCompare1(PWM_SPEED_LEFT);
+  42:main.c        ****     PWM_WriteCompare2(PWM_SPEED_RIGHT);
+  43:main.c        **** }
+  44:main.c        **** 
+  45:main.c        **** void Motors_Brake(void) {
+  46:main.c        ****     PWM_WriteCompare1(0);
+  47:main.c        ****     PWM_WriteCompare2(0);
+  48:main.c        **** 
+  49:main.c        ****     Pin_IN1_Write(1);
+  50:main.c        ****     Pin_IN2_Write(1);
+  51:main.c        ****     Pin_IN3_Write(1);
+  52:main.c        ****     Pin_IN4_Write(1);
+  53:main.c        **** 
+  54:main.c        ****     isMoving = false;
+  55:main.c        **** }
+  56:main.c        **** 
+  57:main.c        **** void Distance_Reset(void) {
+  58:main.c        ****     Counter_WriteCounter(0);
+  59:main.c        ****     prevPulses = 0;
+  60:main.c        ****     stallTicks = 0;
+  61:main.c        **** }
+  62:main.c        **** 
+  63:main.c        **** //  ПЕРЕРИВАННЯ UART
+  64:main.c        **** CY_ISR(ISR_UART_Handler) {
+  28              		.loc 1 64 0
+  29              		.cfi_startproc
+  30              		@ args = 0, pretend = 0, frame = 0
+  31              		@ frame_needed = 0, uses_anonymous_args = 0
+  32 0000 08B5     		push	{r3, lr}
+  33              		.cfi_def_cfa_offset 8
+  34              		.cfi_offset 3, -8
+  35              		.cfi_offset 14, -4
+  65:main.c        ****     uint8_t status = UART_ReadRxStatus();
+  36              		.loc 1 65 0
+  37 0002 FFF7FEFF 		bl	UART_ReadRxStatus
+  38              	.LVL0:
+  66:main.c        ****     if (status & UART_RX_STS_FIFO_NOTEMPTY) {
+  39              		.loc 1 66 0
+  40 0006 10F0200F 		tst	r0, #32
+  41 000a 25D0     		beq	.L1
+  42              	.LBB2:
+  67:main.c        ****         char ch = UART_GetChar();
+  43              		.loc 1 67 0
+  44 000c FFF7FEFF 		bl	UART_GetChar
+  45              	.LVL1:
+  68:main.c        ****         if (ch == '\r' || ch == '\n') {
+  46              		.loc 1 68 0
+ARM GAS  C:\Users\KhSof\AppData\Local\Temp\ccNilIUG.s 			page 3
+
+
+  47 0010 0D28     		cmp	r0, #13
+  48 0012 01D0     		beq	.L3
+  49              		.loc 1 68 0 is_stmt 0 discriminator 1
+  50 0014 0A28     		cmp	r0, #10
+  51 0016 0ED1     		bne	.L4
+  52              	.L3:
+  69:main.c        ****             if (rxIndex > 0) {
+  53              		.loc 1 69 0 is_stmt 1
+  54 0018 104B     		ldr	r3, .L7
+  55 001a 1B78     		ldrb	r3, [r3]	@ zero_extendqisi2
+  56 001c 13F0FF0F 		tst	r3, #255
+  57 0020 1AD0     		beq	.L1
+  70:main.c        ****                 rxBuffer[rxIndex] = '\0';
+  58              		.loc 1 70 0
+  59 0022 0E4B     		ldr	r3, .L7
+  60 0024 1A78     		ldrb	r2, [r3]	@ zero_extendqisi2
+  61 0026 D2B2     		uxtb	r2, r2
+  62 0028 0021     		movs	r1, #0
+  63 002a 0D48     		ldr	r0, .L7+4
+  64              	.LVL2:
+  65 002c 8154     		strb	r1, [r0, r2]
+  71:main.c        ****                 cmdReady = true;
+  66              		.loc 1 71 0
+  67 002e 0122     		movs	r2, #1
+  68 0030 5A70     		strb	r2, [r3, #1]
+  72:main.c        ****                 rxIndex = 0;
+  69              		.loc 1 72 0
+  70 0032 1970     		strb	r1, [r3]
+  71 0034 08BD     		pop	{r3, pc}
+  72              	.LVL3:
+  73              	.L4:
+  73:main.c        ****             }
+  74:main.c        ****         } else if (rxIndex < (RX_BUF_SIZE - 1)) {
+  74              		.loc 1 74 0
+  75 0036 094B     		ldr	r3, .L7
+  76 0038 1B78     		ldrb	r3, [r3]	@ zero_extendqisi2
+  77 003a DBB2     		uxtb	r3, r3
+  78 003c 1E2B     		cmp	r3, #30
+  79 003e 08D8     		bhi	.L5
+  75:main.c        ****             rxBuffer[rxIndex++] = ch;
+  80              		.loc 1 75 0
+  81 0040 0649     		ldr	r1, .L7
+  82 0042 0B78     		ldrb	r3, [r1]	@ zero_extendqisi2
+  83 0044 DBB2     		uxtb	r3, r3
+  84 0046 5A1C     		adds	r2, r3, #1
+  85 0048 D2B2     		uxtb	r2, r2
+  86 004a 0A70     		strb	r2, [r1]
+  87 004c 044A     		ldr	r2, .L7+4
+  88 004e D054     		strb	r0, [r2, r3]
+  89 0050 08BD     		pop	{r3, pc}
+  90              	.L5:
+  76:main.c        ****         } else {
+  77:main.c        ****             rxIndex = 0;
+  91              		.loc 1 77 0
+  92 0052 0022     		movs	r2, #0
+  93 0054 014B     		ldr	r3, .L7
+  94 0056 1A70     		strb	r2, [r3]
+ARM GAS  C:\Users\KhSof\AppData\Local\Temp\ccNilIUG.s 			page 4
+
+
+  95              	.LVL4:
+  96              	.L1:
+  97 0058 08BD     		pop	{r3, pc}
+  98              	.L8:
+  99 005a 00BF     		.align	2
+ 100              	.L7:
+ 101 005c 00000000 		.word	.LANCHOR0
+ 102 0060 00000000 		.word	rxBuffer
+ 103              	.LBE2:
+ 104              		.cfi_endproc
+ 105              	.LFE67:
+ 106              		.size	ISR_UART_Handler, .-ISR_UART_Handler
+ 107              		.section	.text.Motors_Forward,"ax",%progbits
+ 108              		.align	2
+ 109              		.global	Motors_Forward
+ 110              		.thumb
+ 111              		.thumb_func
+ 112              		.type	Motors_Forward, %function
+ 113              	Motors_Forward:
+ 114              	.LFB64:
+  35:main.c        ****     Pin_IN1_Write(0);
+ 115              		.loc 1 35 0
+ 116              		.cfi_startproc
+ 117              		@ args = 0, pretend = 0, frame = 0
+ 118              		@ frame_needed = 0, uses_anonymous_args = 0
+ 119 0000 08B5     		push	{r3, lr}
+ 120              		.cfi_def_cfa_offset 8
+ 121              		.cfi_offset 3, -8
+ 122              		.cfi_offset 14, -4
+  36:main.c        ****     Pin_IN2_Write(1);
+ 123              		.loc 1 36 0
+ 124 0002 0020     		movs	r0, #0
+ 125 0004 FFF7FEFF 		bl	Pin_IN1_Write
+ 126              	.LVL5:
+  37:main.c        ****     Pin_IN3_Write(1);
+ 127              		.loc 1 37 0
+ 128 0008 0120     		movs	r0, #1
+ 129 000a FFF7FEFF 		bl	Pin_IN2_Write
+ 130              	.LVL6:
+  38:main.c        ****     Pin_IN4_Write(0);
+ 131              		.loc 1 38 0
+ 132 000e 0120     		movs	r0, #1
+ 133 0010 FFF7FEFF 		bl	Pin_IN3_Write
+ 134              	.LVL7:
+  39:main.c        **** 
+ 135              		.loc 1 39 0
+ 136 0014 0020     		movs	r0, #0
+ 137 0016 FFF7FEFF 		bl	Pin_IN4_Write
+ 138              	.LVL8:
+  41:main.c        ****     PWM_WriteCompare2(PWM_SPEED_RIGHT);
+ 139              		.loc 1 41 0
+ 140 001a 8220     		movs	r0, #130
+ 141 001c FFF7FEFF 		bl	PWM_WriteCompare1
+ 142              	.LVL9:
+  42:main.c        **** }
+ 143              		.loc 1 42 0
+ 144 0020 8220     		movs	r0, #130
+ARM GAS  C:\Users\KhSof\AppData\Local\Temp\ccNilIUG.s 			page 5
+
+
+ 145 0022 FFF7FEFF 		bl	PWM_WriteCompare2
+ 146              	.LVL10:
+ 147 0026 08BD     		pop	{r3, pc}
+ 148              		.cfi_endproc
+ 149              	.LFE64:
+ 150              		.size	Motors_Forward, .-Motors_Forward
+ 151              		.section	.text.Motors_Brake,"ax",%progbits
+ 152              		.align	2
+ 153              		.global	Motors_Brake
+ 154              		.thumb
+ 155              		.thumb_func
+ 156              		.type	Motors_Brake, %function
+ 157              	Motors_Brake:
+ 158              	.LFB65:
+  45:main.c        ****     PWM_WriteCompare1(0);
+ 159              		.loc 1 45 0
+ 160              		.cfi_startproc
+ 161              		@ args = 0, pretend = 0, frame = 0
+ 162              		@ frame_needed = 0, uses_anonymous_args = 0
+ 163 0000 08B5     		push	{r3, lr}
+ 164              		.cfi_def_cfa_offset 8
+ 165              		.cfi_offset 3, -8
+ 166              		.cfi_offset 14, -4
+  46:main.c        ****     PWM_WriteCompare2(0);
+ 167              		.loc 1 46 0
+ 168 0002 0020     		movs	r0, #0
+ 169 0004 FFF7FEFF 		bl	PWM_WriteCompare1
+ 170              	.LVL11:
+  47:main.c        **** 
+ 171              		.loc 1 47 0
+ 172 0008 0020     		movs	r0, #0
+ 173 000a FFF7FEFF 		bl	PWM_WriteCompare2
+ 174              	.LVL12:
+  49:main.c        ****     Pin_IN2_Write(1);
+ 175              		.loc 1 49 0
+ 176 000e 0120     		movs	r0, #1
+ 177 0010 FFF7FEFF 		bl	Pin_IN1_Write
+ 178              	.LVL13:
+  50:main.c        ****     Pin_IN3_Write(1);
+ 179              		.loc 1 50 0
+ 180 0014 0120     		movs	r0, #1
+ 181 0016 FFF7FEFF 		bl	Pin_IN2_Write
+ 182              	.LVL14:
+  51:main.c        ****     Pin_IN4_Write(1);
+ 183              		.loc 1 51 0
+ 184 001a 0120     		movs	r0, #1
+ 185 001c FFF7FEFF 		bl	Pin_IN3_Write
+ 186              	.LVL15:
+  52:main.c        **** 
+ 187              		.loc 1 52 0
+ 188 0020 0120     		movs	r0, #1
+ 189 0022 FFF7FEFF 		bl	Pin_IN4_Write
+ 190              	.LVL16:
+  54:main.c        **** }
+ 191              		.loc 1 54 0
+ 192 0026 0022     		movs	r2, #0
+ 193 0028 014B     		ldr	r3, .L13
+ARM GAS  C:\Users\KhSof\AppData\Local\Temp\ccNilIUG.s 			page 6
+
+
+ 194 002a 9A70     		strb	r2, [r3, #2]
+ 195 002c 08BD     		pop	{r3, pc}
+ 196              	.L14:
+ 197 002e 00BF     		.align	2
+ 198              	.L13:
+ 199 0030 00000000 		.word	.LANCHOR0
+ 200              		.cfi_endproc
+ 201              	.LFE65:
+ 202              		.size	Motors_Brake, .-Motors_Brake
+ 203              		.section	.text.ISR_Timer_Handler,"ax",%progbits
+ 204              		.align	2
+ 205              		.global	ISR_Timer_Handler
+ 206              		.thumb
+ 207              		.thumb_func
+ 208              		.type	ISR_Timer_Handler, %function
+ 209              	ISR_Timer_Handler:
+ 210              	.LFB68:
+  78:main.c        ****         }
+  79:main.c        ****     }
+  80:main.c        **** }
+  81:main.c        **** 
+  82:main.c        **** //  ПЕРЕРИВАННЯ TIMER 
+  83:main.c        **** CY_ISR(ISR_Timer_Handler) {
+ 211              		.loc 1 83 0
+ 212              		.cfi_startproc
+ 213              		@ args = 0, pretend = 0, frame = 0
+ 214              		@ frame_needed = 0, uses_anonymous_args = 0
+ 215 0000 10B5     		push	{r4, lr}
+ 216              		.cfi_def_cfa_offset 8
+ 217              		.cfi_offset 4, -8
+ 218              		.cfi_offset 14, -4
+  84:main.c        ****     Timer_ReadStatusRegister(); 
+ 219              		.loc 1 84 0
+ 220 0002 FFF7FEFF 		bl	Timer_ReadStatusRegister
+ 221              	.LVL17:
+  85:main.c        **** 
+  86:main.c        ****     uint16_t currentPulses = Counter_ReadCounter();
+ 222              		.loc 1 86 0
+ 223 0006 FFF7FEFF 		bl	Counter_ReadCounter
+ 224              	.LVL18:
+ 225 000a 0446     		mov	r4, r0
+ 226              	.LVL19:
+  87:main.c        **** 
+  88:main.c        ****     if (isMoving) {
+ 227              		.loc 1 88 0
+ 228 000c 184B     		ldr	r3, .L21
+ 229 000e 9B78     		ldrb	r3, [r3, #2]	@ zero_extendqisi2
+ 230 0010 13F0FF0F 		tst	r3, #255
+ 231 0014 18D0     		beq	.L16
+  89:main.c        ****         if (currentPulses == prevPulses) {
+ 232              		.loc 1 89 0
+ 233 0016 164B     		ldr	r3, .L21
+ 234 0018 9B88     		ldrh	r3, [r3, #4]
+ 235 001a 9BB2     		uxth	r3, r3
+ 236 001c 9842     		cmp	r0, r3
+ 237 001e 0FD1     		bne	.L17
+  90:main.c        ****             stallTicks++;
+ARM GAS  C:\Users\KhSof\AppData\Local\Temp\ccNilIUG.s 			page 7
+
+
+ 238              		.loc 1 90 0
+ 239 0020 134A     		ldr	r2, .L21
+ 240 0022 D388     		ldrh	r3, [r2, #6]
+ 241 0024 9BB2     		uxth	r3, r3
+ 242 0026 0133     		adds	r3, r3, #1
+ 243 0028 9BB2     		uxth	r3, r3
+ 244 002a D380     		strh	r3, [r2, #6]	@ movhi
+  91:main.c        ****             if (stallTicks >= STALL_TIMEOUT_TICKS) {
+ 245              		.loc 1 91 0
+ 246 002c D388     		ldrh	r3, [r2, #6]
+ 247 002e 9BB2     		uxth	r3, r3
+ 248 0030 092B     		cmp	r3, #9
+ 249 0032 0CD9     		bls	.L18
+  92:main.c        ****                 Motors_Brake();
+ 250              		.loc 1 92 0
+ 251 0034 FFF7FEFF 		bl	Motors_Brake
+ 252              	.LVL20:
+  93:main.c        ****                 UART_PutString("\r\n[ERROR] Stall detected! No encoder pulses. Emergency stop.\r\n"
+ 253              		.loc 1 93 0
+ 254 0038 0E48     		ldr	r0, .L21+4
+ 255 003a FFF7FEFF 		bl	UART_PutString
+ 256              	.LVL21:
+ 257 003e 06E0     		b	.L18
+ 258              	.LVL22:
+ 259              	.L17:
+  94:main.c        ****             }
+  95:main.c        ****         } else {
+  96:main.c        ****             stallTicks = 0;
+ 260              		.loc 1 96 0
+ 261 0040 0022     		movs	r2, #0
+ 262 0042 0B4B     		ldr	r3, .L21
+ 263 0044 DA80     		strh	r2, [r3, #6]	@ movhi
+ 264 0046 02E0     		b	.L18
+ 265              	.L16:
+  97:main.c        ****         }
+  98:main.c        ****     } else {
+  99:main.c        ****         stallTicks = 0;
+ 266              		.loc 1 99 0
+ 267 0048 0022     		movs	r2, #0
+ 268 004a 094B     		ldr	r3, .L21
+ 269 004c DA80     		strh	r2, [r3, #6]	@ movhi
+ 270              	.LVL23:
+ 271              	.L18:
+ 100:main.c        ****     }
+ 101:main.c        ****     prevPulses = currentPulses;
+ 272              		.loc 1 101 0
+ 273 004e 084A     		ldr	r2, .L21
+ 274 0050 9480     		strh	r4, [r2, #4]	@ movhi
+ 102:main.c        **** 
+ 103:main.c        ****     diagDivider++;
+ 275              		.loc 1 103 0
+ 276 0052 137A     		ldrb	r3, [r2, #8]	@ zero_extendqisi2
+ 277 0054 0133     		adds	r3, r3, #1
+ 278 0056 DBB2     		uxtb	r3, r3
+ 279 0058 1372     		strb	r3, [r2, #8]
+ 104:main.c        ****     if (diagDivider >= 2) {
+ 280              		.loc 1 104 0
+ARM GAS  C:\Users\KhSof\AppData\Local\Temp\ccNilIUG.s 			page 8
+
+
+ 281 005a 137A     		ldrb	r3, [r2, #8]	@ zero_extendqisi2
+ 282 005c DBB2     		uxtb	r3, r3
+ 283 005e 012B     		cmp	r3, #1
+ 284 0060 04D9     		bls	.L15
+ 105:main.c        ****         diagDivider = 0;
+ 285              		.loc 1 105 0
+ 286 0062 1346     		mov	r3, r2
+ 287 0064 0022     		movs	r2, #0
+ 288 0066 1A72     		strb	r2, [r3, #8]
+ 106:main.c        ****         diagPrintFlag = true;
+ 289              		.loc 1 106 0
+ 290 0068 0122     		movs	r2, #1
+ 291 006a 5A72     		strb	r2, [r3, #9]
+ 292              	.L15:
+ 293 006c 10BD     		pop	{r4, pc}
+ 294              	.L22:
+ 295 006e 00BF     		.align	2
+ 296              	.L21:
+ 297 0070 00000000 		.word	.LANCHOR0
+ 298 0074 00000000 		.word	.LC0
+ 299              		.cfi_endproc
+ 300              	.LFE68:
+ 301              		.size	ISR_Timer_Handler, .-ISR_Timer_Handler
+ 302              		.section	.text.Distance_Reset,"ax",%progbits
+ 303              		.align	2
+ 304              		.global	Distance_Reset
+ 305              		.thumb
+ 306              		.thumb_func
+ 307              		.type	Distance_Reset, %function
+ 308              	Distance_Reset:
+ 309              	.LFB66:
+  57:main.c        ****     Counter_WriteCounter(0);
+ 310              		.loc 1 57 0
+ 311              		.cfi_startproc
+ 312              		@ args = 0, pretend = 0, frame = 0
+ 313              		@ frame_needed = 0, uses_anonymous_args = 0
+ 314 0000 08B5     		push	{r3, lr}
+ 315              		.cfi_def_cfa_offset 8
+ 316              		.cfi_offset 3, -8
+ 317              		.cfi_offset 14, -4
+  58:main.c        ****     prevPulses = 0;
+ 318              		.loc 1 58 0
+ 319 0002 0020     		movs	r0, #0
+ 320 0004 FFF7FEFF 		bl	Counter_WriteCounter
+ 321              	.LVL24:
+  59:main.c        ****     stallTicks = 0;
+ 322              		.loc 1 59 0
+ 323 0008 024B     		ldr	r3, .L25
+ 324 000a 0022     		movs	r2, #0
+ 325 000c 9A80     		strh	r2, [r3, #4]	@ movhi
+  60:main.c        **** }
+ 326              		.loc 1 60 0
+ 327 000e DA80     		strh	r2, [r3, #6]	@ movhi
+ 328 0010 08BD     		pop	{r3, pc}
+ 329              	.L26:
+ 330 0012 00BF     		.align	2
+ 331              	.L25:
+ARM GAS  C:\Users\KhSof\AppData\Local\Temp\ccNilIUG.s 			page 9
+
+
+ 332 0014 00000000 		.word	.LANCHOR0
+ 333              		.cfi_endproc
+ 334              	.LFE66:
+ 335              		.size	Distance_Reset, .-Distance_Reset
+ 336              		.global	__aeabi_fcmple
+ 337              		.global	__aeabi_fcmpgt
+ 338              		.global	__aeabi_fdiv
+ 339              		.global	__aeabi_fadd
+ 340              		.global	__aeabi_f2uiz
+ 341              		.global	__aeabi_f2d
+ 342              		.global	__aeabi_ui2f
+ 343              		.global	__aeabi_fmul
+ 344              		.section	.text.Process_Command,"ax",%progbits
+ 345              		.align	2
+ 346              		.global	Process_Command
+ 347              		.thumb
+ 348              		.thumb_func
+ 349              		.type	Process_Command, %function
+ 350              	Process_Command:
+ 351              	.LFB69:
+ 107:main.c        ****     }
+ 108:main.c        **** }
+ 109:main.c        **** 
+ 110:main.c        **** void Process_Command(const char *cmd) {
+ 352              		.loc 1 110 0
+ 353              		.cfi_startproc
+ 354              		@ args = 0, pretend = 0, frame = 104
+ 355              		@ frame_needed = 0, uses_anonymous_args = 0
+ 356              	.LVL25:
+ 357 0000 70B5     		push	{r4, r5, r6, lr}
+ 358              		.cfi_def_cfa_offset 16
+ 359              		.cfi_offset 4, -16
+ 360              		.cfi_offset 5, -12
+ 361              		.cfi_offset 6, -8
+ 362              		.cfi_offset 14, -4
+ 363 0002 A0B0     		sub	sp, sp, #128
+ 364              		.cfi_def_cfa_offset 144
+ 365 0004 0446     		mov	r4, r0
+ 111:main.c        ****     char msg[96];
+ 112:main.c        **** 
+ 113:main.c        ****     if (strncmp(cmd, "GO ", 3) == 0) {
+ 366              		.loc 1 113 0
+ 367 0006 0322     		movs	r2, #3
+ 368 0008 4B49     		ldr	r1, .L43
+ 369 000a FFF7FEFF 		bl	strncmp
+ 370              	.LVL26:
+ 371 000e 0028     		cmp	r0, #0
+ 372 0010 47D1     		bne	.L28
+ 373              	.LBB3:
+ 114:main.c        ****         if (isMoving) {
+ 374              		.loc 1 114 0
+ 375 0012 4A4B     		ldr	r3, .L43+4
+ 376 0014 9B78     		ldrb	r3, [r3, #2]	@ zero_extendqisi2
+ 377 0016 13F0FF0F 		tst	r3, #255
+ 378 001a 03D0     		beq	.L29
+ 115:main.c        ****             UART_PutString("[WARN] Platform is already moving. Send STOP first.\r\n");
+ 379              		.loc 1 115 0
+ARM GAS  C:\Users\KhSof\AppData\Local\Temp\ccNilIUG.s 			page 10
+
+
+ 380 001c 4848     		ldr	r0, .L43+8
+ 381 001e FFF7FEFF 		bl	UART_PutString
+ 382              	.LVL27:
+ 116:main.c        ****             return;
+ 383              		.loc 1 116 0
+ 384 0022 87E0     		b	.L27
+ 385              	.L29:
+ 117:main.c        ****         }
+ 118:main.c        **** 
+ 119:main.c        ****         char *endPtr;
+ 120:main.c        ****         float dist = strtof(cmd + 3, &endPtr);
+ 386              		.loc 1 120 0
+ 387 0024 0334     		adds	r4, r4, #3
+ 388              	.LVL28:
+ 389 0026 07A9     		add	r1, sp, #28
+ 390 0028 2046     		mov	r0, r4
+ 391 002a FFF7FEFF 		bl	strtof
+ 392              	.LVL29:
+ 393 002e 0546     		mov	r5, r0
+ 394              	.LVL30:
+ 121:main.c        **** 
+ 122:main.c        ****         if (endPtr == (cmd + 3) || dist <= 0.0f || dist > MAX_DIST_CM) {
+ 395              		.loc 1 122 0
+ 396 0030 079B     		ldr	r3, [sp, #28]
+ 397 0032 9C42     		cmp	r4, r3
+ 398 0034 08D0     		beq	.L31
+ 399              		.loc 1 122 0 is_stmt 0 discriminator 1
+ 400 0036 0021     		movs	r1, #0
+ 401 0038 FFF7FEFF 		bl	__aeabi_fcmple
+ 402              	.LVL31:
+ 403 003c 20B9     		cbnz	r0, .L31
+ 404              		.loc 1 122 0 discriminator 2
+ 405 003e 4149     		ldr	r1, .L43+12
+ 406 0040 2846     		mov	r0, r5
+ 407 0042 FFF7FEFF 		bl	__aeabi_fcmpgt
+ 408              	.LVL32:
+ 409 0046 18B1     		cbz	r0, .L41
+ 410              	.L31:
+ 123:main.c        ****             UART_PutString("[ERROR] Invalid distance. Use: GO <1..500> (in cm)\r\n");
+ 411              		.loc 1 123 0 is_stmt 1
+ 412 0048 3F48     		ldr	r0, .L43+16
+ 413 004a FFF7FEFF 		bl	UART_PutString
+ 414              	.LVL33:
+ 124:main.c        ****             return;
+ 415              		.loc 1 124 0
+ 416 004e 71E0     		b	.L27
+ 417              	.L41:
+ 125:main.c        ****         }
+ 126:main.c        **** 
+ 127:main.c        ****         Distance_Reset();
+ 418              		.loc 1 127 0
+ 419 0050 FFF7FEFF 		bl	Distance_Reset
+ 420              	.LVL34:
+ 128:main.c        ****         targetDistanceCm = dist;
+ 421              		.loc 1 128 0
+ 422 0054 394C     		ldr	r4, .L43+4
+ 423              	.LVL35:
+ARM GAS  C:\Users\KhSof\AppData\Local\Temp\ccNilIUG.s 			page 11
+
+
+ 424 0056 E560     		str	r5, [r4, #12]	@ float
+ 129:main.c        ****         targetPulses = (uint16_t)((dist / CM_PER_PULSE) + 0.5f); 
+ 425              		.loc 1 129 0
+ 426 0058 3C49     		ldr	r1, .L43+20
+ 427 005a 2846     		mov	r0, r5
+ 428 005c FFF7FEFF 		bl	__aeabi_fdiv
+ 429              	.LVL36:
+ 430 0060 4FF07C51 		mov	r1, #1056964608
+ 431 0064 FFF7FEFF 		bl	__aeabi_fadd
+ 432              	.LVL37:
+ 433 0068 FFF7FEFF 		bl	__aeabi_f2uiz
+ 434              	.LVL38:
+ 435 006c 80B2     		uxth	r0, r0
+ 436 006e 2082     		strh	r0, [r4, #16]	@ movhi
+ 130:main.c        **** 
+ 131:main.c        ****         if (targetPulses == 0) {
+ 437              		.loc 1 131 0
+ 438 0070 18B9     		cbnz	r0, .L34
+ 132:main.c        ****             UART_PutString("[ERROR] Distance too small for encoder resolution.\r\n");
+ 439              		.loc 1 132 0
+ 440 0072 3748     		ldr	r0, .L43+24
+ 441 0074 FFF7FEFF 		bl	UART_PutString
+ 442              	.LVL39:
+ 133:main.c        ****             return;
+ 443              		.loc 1 133 0
+ 444 0078 5CE0     		b	.L27
+ 445              	.L34:
+ 134:main.c        ****         }
+ 135:main.c        **** 
+ 136:main.c        ****         snprintf(msg, sizeof(msg), "[INFO] Start moving: target = %.1f cm (%u pulses)\r\n",
+ 446              		.loc 1 136 0
+ 447 007a 0290     		str	r0, [sp, #8]
+ 448 007c 2846     		mov	r0, r5
+ 449 007e FFF7FEFF 		bl	__aeabi_f2d
+ 450              	.LVL40:
+ 451 0082 CDE90001 		strd	r0, [sp]
+ 452 0086 334A     		ldr	r2, .L43+28
+ 453 0088 6021     		movs	r1, #96
+ 454 008a 08A8     		add	r0, sp, #32
+ 455 008c FFF7FEFF 		bl	snprintf
+ 456              	.LVL41:
+ 137:main.c        ****                  targetDistanceCm, targetPulses);
+ 138:main.c        ****         UART_PutString(msg);
+ 457              		.loc 1 138 0
+ 458 0090 08A8     		add	r0, sp, #32
+ 459 0092 FFF7FEFF 		bl	UART_PutString
+ 460              	.LVL42:
+ 139:main.c        **** 
+ 140:main.c        ****         isMoving = true;
+ 461              		.loc 1 140 0
+ 462 0096 0122     		movs	r2, #1
+ 463 0098 284B     		ldr	r3, .L43+4
+ 464 009a 9A70     		strb	r2, [r3, #2]
+ 141:main.c        ****         Motors_Forward();
+ 465              		.loc 1 141 0
+ 466 009c FFF7FEFF 		bl	Motors_Forward
+ 467              	.LVL43:
+ARM GAS  C:\Users\KhSof\AppData\Local\Temp\ccNilIUG.s 			page 12
+
+
+ 468              	.LBE3:
+ 469 00a0 48E0     		b	.L27
+ 470              	.LVL44:
+ 471              	.L28:
+ 142:main.c        **** 
+ 143:main.c        ****     } else if (strcmp(cmd, "STOP") == 0) {
+ 472              		.loc 1 143 0
+ 473 00a2 2D49     		ldr	r1, .L43+32
+ 474 00a4 2046     		mov	r0, r4
+ 475 00a6 FFF7FEFF 		bl	strcmp
+ 476              	.LVL45:
+ 477 00aa 28B9     		cbnz	r0, .L37
+ 144:main.c        ****         Motors_Brake();
+ 478              		.loc 1 144 0
+ 479 00ac FFF7FEFF 		bl	Motors_Brake
+ 480              	.LVL46:
+ 145:main.c        ****         UART_PutString("[INFO] Stopped by user command.\r\n");
+ 481              		.loc 1 145 0
+ 482 00b0 2A48     		ldr	r0, .L43+36
+ 483 00b2 FFF7FEFF 		bl	UART_PutString
+ 484              	.LVL47:
+ 485 00b6 3DE0     		b	.L27
+ 486              	.L37:
+ 146:main.c        **** 
+ 147:main.c        ****     } else if (strcmp(cmd, "RESET") == 0) {
+ 487              		.loc 1 147 0
+ 488 00b8 2949     		ldr	r1, .L43+40
+ 489 00ba 2046     		mov	r0, r4
+ 490 00bc FFF7FEFF 		bl	strcmp
+ 491              	.LVL48:
+ 492 00c0 60B9     		cbnz	r0, .L38
+ 148:main.c        ****         if (isMoving) {
+ 493              		.loc 1 148 0
+ 494 00c2 1E4B     		ldr	r3, .L43+4
+ 495 00c4 9B78     		ldrb	r3, [r3, #2]	@ zero_extendqisi2
+ 496 00c6 13F0FF0F 		tst	r3, #255
+ 497 00ca 01D0     		beq	.L39
+ 149:main.c        ****             Motors_Brake();
+ 498              		.loc 1 149 0
+ 499 00cc FFF7FEFF 		bl	Motors_Brake
+ 500              	.LVL49:
+ 501              	.L39:
+ 150:main.c        ****         }
+ 151:main.c        ****         Distance_Reset();
+ 502              		.loc 1 151 0
+ 503 00d0 FFF7FEFF 		bl	Distance_Reset
+ 504              	.LVL50:
+ 152:main.c        ****         UART_PutString("[INFO] Distance counter reset to 0.\r\n");
+ 505              		.loc 1 152 0
+ 506 00d4 2348     		ldr	r0, .L43+44
+ 507 00d6 FFF7FEFF 		bl	UART_PutString
+ 508              	.LVL51:
+ 509 00da 2BE0     		b	.L27
+ 510              	.L38:
+ 153:main.c        **** 
+ 154:main.c        ****     } else if (strcmp(cmd, "STATUS") == 0) {
+ 511              		.loc 1 154 0
+ARM GAS  C:\Users\KhSof\AppData\Local\Temp\ccNilIUG.s 			page 13
+
+
+ 512 00dc 2249     		ldr	r1, .L43+48
+ 513 00de 2046     		mov	r0, r4
+ 514 00e0 FFF7FEFF 		bl	strcmp
+ 515              	.LVL52:
+ 516 00e4 18BB     		cbnz	r0, .L40
+ 517              	.LBB4:
+ 155:main.c        ****         uint16_t pulses = Counter_ReadCounter();
+ 518              		.loc 1 155 0
+ 519 00e6 FFF7FEFF 		bl	Counter_ReadCounter
+ 520              	.LVL53:
+ 521 00ea 0446     		mov	r4, r0
+ 522              	.LVL54:
+ 156:main.c        ****         float revs = (float)pulses / PULSES_PER_REV;
+ 523              		.loc 1 156 0
+ 524 00ec FFF7FEFF 		bl	__aeabi_ui2f
+ 525              	.LVL55:
+ 526 00f0 0646     		mov	r6, r0
+ 527 00f2 1E49     		ldr	r1, .L43+52
+ 528 00f4 FFF7FEFF 		bl	__aeabi_fdiv
+ 529              	.LVL56:
+ 530 00f8 0546     		mov	r5, r0
+ 531              	.LVL57:
+ 157:main.c        ****         float dist = (float)pulses * CM_PER_PULSE;
+ 532              		.loc 1 157 0
+ 533 00fa 1449     		ldr	r1, .L43+20
+ 534 00fc 3046     		mov	r0, r6
+ 535              	.LVL58:
+ 536 00fe FFF7FEFF 		bl	__aeabi_fmul
+ 537              	.LVL59:
+ 158:main.c        ****         snprintf(msg, sizeof(msg), "[STATUS] Pulses: %u | Revs: %.2f | Dist: %.2f cm | Moving: %d\r
+ 538              		.loc 1 158 0
+ 539 0102 0E4B     		ldr	r3, .L43+4
+ 540 0104 9B78     		ldrb	r3, [r3, #2]	@ zero_extendqisi2
+ 541 0106 0493     		str	r3, [sp, #16]
+ 542 0108 FFF7FEFF 		bl	__aeabi_f2d
+ 543              	.LVL60:
+ 544 010c CDE90201 		strd	r0, [sp, #8]
+ 545 0110 2846     		mov	r0, r5
+ 546 0112 FFF7FEFF 		bl	__aeabi_f2d
+ 547              	.LVL61:
+ 548 0116 CDE90001 		strd	r0, [sp]
+ 549 011a 2346     		mov	r3, r4
+ 550 011c 144A     		ldr	r2, .L43+56
+ 551 011e 6021     		movs	r1, #96
+ 552 0120 08A8     		add	r0, sp, #32
+ 553 0122 FFF7FEFF 		bl	snprintf
+ 554              	.LVL62:
+ 159:main.c        ****                  pulses, revs, dist, isMoving ? 1 : 0);
+ 160:main.c        ****         UART_PutString(msg);
+ 555              		.loc 1 160 0
+ 556 0126 08A8     		add	r0, sp, #32
+ 557 0128 FFF7FEFF 		bl	UART_PutString
+ 558              	.LVL63:
+ 559              	.LBE4:
+ 560 012c 02E0     		b	.L27
+ 561              	.LVL64:
+ 562              	.L40:
+ARM GAS  C:\Users\KhSof\AppData\Local\Temp\ccNilIUG.s 			page 14
+
+
+ 161:main.c        **** 
+ 162:main.c        ****     } else {
+ 163:main.c        ****         UART_PutString("[ERROR] Unknown cmd. Available: GO <cm>, STOP, RESET, STATUS\r\n");
+ 563              		.loc 1 163 0
+ 564 012e 1148     		ldr	r0, .L43+60
+ 565 0130 FFF7FEFF 		bl	UART_PutString
+ 566              	.LVL65:
+ 567              	.L27:
+ 164:main.c        ****     }
+ 165:main.c        **** }
+ 568              		.loc 1 165 0
+ 569 0134 20B0     		add	sp, sp, #128
+ 570              		.cfi_def_cfa_offset 16
+ 571              		@ sp needed
+ 572 0136 70BD     		pop	{r4, r5, r6, pc}
+ 573              	.L44:
+ 574              		.align	2
+ 575              	.L43:
+ 576 0138 40000000 		.word	.LC1
+ 577 013c 00000000 		.word	.LANCHOR0
+ 578 0140 44000000 		.word	.LC2
+ 579 0144 00001644 		.word	1142292480
+ 580 0148 7C000000 		.word	.LC3
+ 581 014c B4B0823F 		.word	1065529524
+ 582 0150 B4000000 		.word	.LC4
+ 583 0154 EC000000 		.word	.LC5
+ 584 0158 20010000 		.word	.LC6
+ 585 015c 28010000 		.word	.LC7
+ 586 0160 4C010000 		.word	.LC8
+ 587 0164 54010000 		.word	.LC9
+ 588 0168 7C010000 		.word	.LC10
+ 589 016c 0000A041 		.word	1101004800
+ 590 0170 84010000 		.word	.LC11
+ 591 0174 C4010000 		.word	.LC12
+ 592              		.cfi_endproc
+ 593              	.LFE69:
+ 594              		.size	Process_Command, .-Process_Command
+ 595              		.section	.text.main,"ax",%progbits
+ 596              		.align	2
+ 597              		.global	main
+ 598              		.thumb
+ 599              		.thumb_func
+ 600              		.type	main, %function
+ 601              	main:
+ 602              	.LFB70:
+ 166:main.c        **** 
+ 167:main.c        **** int main(void) {
+ 603              		.loc 1 167 0
+ 604              		.cfi_startproc
+ 605              		@ args = 0, pretend = 0, frame = 112
+ 606              		@ frame_needed = 0, uses_anonymous_args = 0
+ 607 0000 70B5     		push	{r4, r5, r6, lr}
+ 608              		.cfi_def_cfa_offset 16
+ 609              		.cfi_offset 4, -16
+ 610              		.cfi_offset 5, -12
+ 611              		.cfi_offset 6, -8
+ 612              		.cfi_offset 14, -4
+ARM GAS  C:\Users\KhSof\AppData\Local\Temp\ccNilIUG.s 			page 15
+
+
+ 613 0002 A0B0     		sub	sp, sp, #128
+ 614              		.cfi_def_cfa_offset 144
+ 168:main.c        ****     CyGlobalIntEnable; 
+ 615              		.loc 1 168 0
+ 616              		.syntax unified
+ 617              	@ 168 "main.c" 1
+ 618 0004 62B6     		CPSIE   i
+ 619              	@ 0 "" 2
+ 169:main.c        **** 
+ 170:main.c        ****     UART_Start();
+ 620              		.loc 1 170 0
+ 621              		.thumb
+ 622              		.syntax unified
+ 623 0006 FFF7FEFF 		bl	UART_Start
+ 624              	.LVL66:
+ 171:main.c        ****     PWM_Start();
+ 625              		.loc 1 171 0
+ 626 000a FFF7FEFF 		bl	PWM_Start
+ 627              	.LVL67:
+ 172:main.c        ****     Counter_Start();
+ 628              		.loc 1 172 0
+ 629 000e FFF7FEFF 		bl	Counter_Start
+ 630              	.LVL68:
+ 173:main.c        ****     Timer_Start();
+ 631              		.loc 1 173 0
+ 632 0012 FFF7FEFF 		bl	Timer_Start
+ 633              	.LVL69:
+ 174:main.c        **** 
+ 175:main.c        ****     isr_UART_StartEx(ISR_UART_Handler);
+ 634              		.loc 1 175 0
+ 635 0016 3A48     		ldr	r0, .L52
+ 636 0018 FFF7FEFF 		bl	isr_UART_StartEx
+ 637              	.LVL70:
+ 176:main.c        ****     isr_Timer_StartEx(ISR_Timer_Handler);
+ 638              		.loc 1 176 0
+ 639 001c 3948     		ldr	r0, .L52+4
+ 640 001e FFF7FEFF 		bl	isr_Timer_StartEx
+ 641              	.LVL71:
+ 177:main.c        **** 
+ 178:main.c        ****     Motors_Brake();
+ 642              		.loc 1 178 0
+ 643 0022 FFF7FEFF 		bl	Motors_Brake
+ 644              	.LVL72:
+ 179:main.c        ****     Distance_Reset();
+ 645              		.loc 1 179 0
+ 646 0026 FFF7FEFF 		bl	Distance_Reset
+ 647              	.LVL73:
+ 180:main.c        **** 
+ 181:main.c        ****     UART_PutString("\r\n=== Project 13: Robot Platform Odometer Ready ===\r\n");
+ 648              		.loc 1 181 0
+ 649 002a 3748     		ldr	r0, .L52+8
+ 650 002c FFF7FEFF 		bl	UART_PutString
+ 651              	.LVL74:
+ 182:main.c        ****     UART_PutString("Commands: GO <cm>, STOP, RESET, STATUS\r\n");
+ 652              		.loc 1 182 0
+ 653 0030 3648     		ldr	r0, .L52+12
+ 654 0032 FFF7FEFF 		bl	UART_PutString
+ARM GAS  C:\Users\KhSof\AppData\Local\Temp\ccNilIUG.s 			page 16
+
+
+ 655              	.LVL75:
+ 656              	.L48:
+ 183:main.c        **** 
+ 184:main.c        ****     char localCmd[RX_BUF_SIZE];
+ 185:main.c        ****     char teleMsg[80];
+ 186:main.c        **** 
+ 187:main.c        ****     for (;;) {
+ 188:main.c        ****         if (isMoving) {
+ 657              		.loc 1 188 0
+ 658 0036 364B     		ldr	r3, .L52+16
+ 659 0038 9B78     		ldrb	r3, [r3, #2]	@ zero_extendqisi2
+ 660 003a 13F0FF0F 		tst	r3, #255
+ 661 003e 28D0     		beq	.L46
+ 662              	.LBB5:
+ 189:main.c        ****             uint16_t currentPulses = Counter_ReadCounter();
+ 663              		.loc 1 189 0
+ 664 0040 FFF7FEFF 		bl	Counter_ReadCounter
+ 665              	.LVL76:
+ 666 0044 0446     		mov	r4, r0
+ 667              	.LVL77:
+ 190:main.c        ****             if (currentPulses >= targetPulses) {
+ 668              		.loc 1 190 0
+ 669 0046 324B     		ldr	r3, .L52+16
+ 670 0048 1B8A     		ldrh	r3, [r3, #16]
+ 671 004a 9842     		cmp	r0, r3
+ 672 004c 21D3     		bcc	.L46
+ 673              	.LBB6:
+ 191:main.c        ****                 Motors_Brake();
+ 674              		.loc 1 191 0
+ 675 004e FFF7FEFF 		bl	Motors_Brake
+ 676              	.LVL78:
+ 192:main.c        ****                 float actualDist = (float)currentPulses * CM_PER_PULSE;
+ 677              		.loc 1 192 0
+ 678 0052 2046     		mov	r0, r4
+ 679 0054 FFF7FEFF 		bl	__aeabi_ui2f
+ 680              	.LVL79:
+ 681 0058 0546     		mov	r5, r0
+ 682 005a 2E49     		ldr	r1, .L52+20
+ 683 005c FFF7FEFF 		bl	__aeabi_fmul
+ 684              	.LVL80:
+ 685 0060 0646     		mov	r6, r0
+ 686              	.LVL81:
+ 193:main.c        ****                 float revs = (float)currentPulses / PULSES_PER_REV;
+ 687              		.loc 1 193 0
+ 688 0062 2D49     		ldr	r1, .L52+24
+ 689 0064 2846     		mov	r0, r5
+ 690              	.LVL82:
+ 691 0066 FFF7FEFF 		bl	__aeabi_fdiv
+ 692              	.LVL83:
+ 693 006a 0546     		mov	r5, r0
+ 694              	.LVL84:
+ 194:main.c        ****                 snprintf(teleMsg, sizeof(teleMsg),
+ 695              		.loc 1 194 0
+ 696 006c 3046     		mov	r0, r6
+ 697              	.LVL85:
+ 698 006e FFF7FEFF 		bl	__aeabi_f2d
+ 699              	.LVL86:
+ARM GAS  C:\Users\KhSof\AppData\Local\Temp\ccNilIUG.s 			page 17
+
+
+ 700 0072 CDE90201 		strd	r0, [sp, #8]
+ 701 0076 2846     		mov	r0, r5
+ 702 0078 FFF7FEFF 		bl	__aeabi_f2d
+ 703              	.LVL87:
+ 704 007c CDE90001 		strd	r0, [sp]
+ 705 0080 2346     		mov	r3, r4
+ 706 0082 264A     		ldr	r2, .L52+28
+ 707 0084 5021     		movs	r1, #80
+ 708 0086 04A8     		add	r0, sp, #16
+ 709 0088 FFF7FEFF 		bl	snprintf
+ 710              	.LVL88:
+ 195:main.c        ****                          "[DONE] Target reached! Pulses: %u | Revs: %.2f | Calc Dist: %.2f cm\r\n",
+ 196:main.c        ****                          currentPulses, revs, actualDist);
+ 197:main.c        ****                 UART_PutString(teleMsg);
+ 711              		.loc 1 197 0
+ 712 008c 04A8     		add	r0, sp, #16
+ 713 008e FFF7FEFF 		bl	UART_PutString
+ 714              	.LVL89:
+ 715              	.L46:
+ 716              	.LBE6:
+ 717              	.LBE5:
+ 198:main.c        ****             }
+ 199:main.c        ****         }
+ 200:main.c        **** 
+ 201:main.c        ****         if (cmdReady) {
+ 718              		.loc 1 201 0
+ 719 0092 1F4B     		ldr	r3, .L52+16
+ 720 0094 5B78     		ldrb	r3, [r3, #1]	@ zero_extendqisi2
+ 721 0096 13F0FF0F 		tst	r3, #255
+ 722 009a 0CD0     		beq	.L47
+ 202:main.c        ****             CyGlobalIntDisable;
+ 723              		.loc 1 202 0
+ 724              		.syntax unified
+ 725              	@ 202 "main.c" 1
+ 726 009c 72B6     		CPSID   i
+ 727              	@ 0 "" 2
+ 203:main.c        ****             strncpy(localCmd, (const char *)rxBuffer, RX_BUF_SIZE);
+ 728              		.loc 1 203 0
+ 729              		.thumb
+ 730              		.syntax unified
+ 731 009e 2022     		movs	r2, #32
+ 732 00a0 1F49     		ldr	r1, .L52+32
+ 733 00a2 18A8     		add	r0, sp, #96
+ 734 00a4 FFF7FEFF 		bl	strncpy
+ 735              	.LVL90:
+ 204:main.c        ****             cmdReady = false;
+ 736              		.loc 1 204 0
+ 737 00a8 0022     		movs	r2, #0
+ 738 00aa 194B     		ldr	r3, .L52+16
+ 739 00ac 5A70     		strb	r2, [r3, #1]
+ 205:main.c        ****             CyGlobalIntEnable;
+ 740              		.loc 1 205 0
+ 741              		.syntax unified
+ 742              	@ 205 "main.c" 1
+ 743 00ae 62B6     		CPSIE   i
+ 744              	@ 0 "" 2
+ 206:main.c        **** 
+ARM GAS  C:\Users\KhSof\AppData\Local\Temp\ccNilIUG.s 			page 18
+
+
+ 207:main.c        ****             Process_Command(localCmd);
+ 745              		.loc 1 207 0
+ 746              		.thumb
+ 747              		.syntax unified
+ 748 00b0 18A8     		add	r0, sp, #96
+ 749 00b2 FFF7FEFF 		bl	Process_Command
+ 750              	.LVL91:
+ 751              	.L47:
+ 208:main.c        ****         }
+ 209:main.c        **** 
+ 210:main.c        ****         if (diagPrintFlag) {
+ 752              		.loc 1 210 0
+ 753 00b6 164B     		ldr	r3, .L52+16
+ 754 00b8 5B7A     		ldrb	r3, [r3, #9]	@ zero_extendqisi2
+ 755 00ba 13F0FF0F 		tst	r3, #255
+ 756 00be BAD0     		beq	.L48
+ 211:main.c        ****             diagPrintFlag = false;
+ 757              		.loc 1 211 0
+ 758 00c0 134B     		ldr	r3, .L52+16
+ 759 00c2 0022     		movs	r2, #0
+ 760 00c4 5A72     		strb	r2, [r3, #9]
+ 212:main.c        ****             if (isMoving) {
+ 761              		.loc 1 212 0
+ 762 00c6 9B78     		ldrb	r3, [r3, #2]	@ zero_extendqisi2
+ 763 00c8 13F0FF0F 		tst	r3, #255
+ 764 00cc B3D0     		beq	.L48
+ 765              	.LBB7:
+ 213:main.c        ****                 uint16_t p = Counter_ReadCounter();
+ 766              		.loc 1 213 0
+ 767 00ce FFF7FEFF 		bl	Counter_ReadCounter
+ 768              	.LVL92:
+ 769 00d2 0446     		mov	r4, r0
+ 770              	.LVL93:
+ 214:main.c        ****                 float d = (float)p * CM_PER_PULSE;
+ 771              		.loc 1 214 0
+ 772 00d4 FFF7FEFF 		bl	__aeabi_ui2f
+ 773              	.LVL94:
+ 774 00d8 0E49     		ldr	r1, .L52+20
+ 775 00da FFF7FEFF 		bl	__aeabi_fmul
+ 776              	.LVL95:
+ 215:main.c        ****                 snprintf(teleMsg, sizeof(teleMsg), "Run -> Pulses: %u / %u | Dist: %.1f cm\r\n",
+ 777              		.loc 1 215 0
+ 778 00de FFF7FEFF 		bl	__aeabi_f2d
+ 779              	.LVL96:
+ 780 00e2 CDE90201 		strd	r0, [sp, #8]
+ 781 00e6 0A4B     		ldr	r3, .L52+16
+ 782 00e8 1B8A     		ldrh	r3, [r3, #16]
+ 783 00ea 0093     		str	r3, [sp]
+ 784 00ec 2346     		mov	r3, r4
+ 785 00ee 0D4A     		ldr	r2, .L52+36
+ 786 00f0 5021     		movs	r1, #80
+ 787 00f2 04A8     		add	r0, sp, #16
+ 788 00f4 FFF7FEFF 		bl	snprintf
+ 789              	.LVL97:
+ 216:main.c        ****                          p, targetPulses, d);
+ 217:main.c        ****                 UART_PutString(teleMsg);
+ 790              		.loc 1 217 0
+ARM GAS  C:\Users\KhSof\AppData\Local\Temp\ccNilIUG.s 			page 19
+
+
+ 791 00f8 04A8     		add	r0, sp, #16
+ 792 00fa FFF7FEFF 		bl	UART_PutString
+ 793              	.LVL98:
+ 794 00fe 9AE7     		b	.L48
+ 795              	.L53:
+ 796              		.align	2
+ 797              	.L52:
+ 798 0100 00000000 		.word	ISR_UART_Handler
+ 799 0104 00000000 		.word	ISR_Timer_Handler
+ 800 0108 04020000 		.word	.LC13
+ 801 010c 3C020000 		.word	.LC14
+ 802 0110 00000000 		.word	.LANCHOR0
+ 803 0114 B4B0823F 		.word	1065529524
+ 804 0118 0000A041 		.word	1101004800
+ 805 011c 68020000 		.word	.LC15
+ 806 0120 00000000 		.word	rxBuffer
+ 807 0124 B0020000 		.word	.LC16
+ 808              	.LBE7:
+ 809              		.cfi_endproc
+ 810              	.LFE70:
+ 811              		.size	main, .-main
+ 812              		.global	targetPulses
+ 813              		.global	targetDistanceCm
+ 814              		.global	diagDivider
+ 815              		.global	diagPrintFlag
+ 816              		.global	prevPulses
+ 817              		.global	stallTicks
+ 818              		.global	isMoving
+ 819              		.global	cmdReady
+ 820              		.global	rxIndex
+ 821              		.comm	rxBuffer,32,4
+ 822              		.section	.rodata.str1.4,"aMS",%progbits,1
+ 823              		.align	2
+ 824              	.LC0:
+ 825 0000 0D0A5B45 		.ascii	"\015\012[ERROR] Stall detected! No encoder pulses. "
+ 825      52524F52 
+ 825      5D205374 
+ 825      616C6C20 
+ 825      64657465 
+ 826 002d 456D6572 		.ascii	"Emergency stop.\015\012\000"
+ 826      67656E63 
+ 826      79207374 
+ 826      6F702E0D 
+ 826      0A00
+ 827 003f 00       		.space	1
+ 828              	.LC1:
+ 829 0040 474F2000 		.ascii	"GO \000"
+ 830              	.LC2:
+ 831 0044 5B574152 		.ascii	"[WARN] Platform is already moving. Send STOP first."
+ 831      4E5D2050 
+ 831      6C617466 
+ 831      6F726D20 
+ 831      69732061 
+ 832 0077 0D0A00   		.ascii	"\015\012\000"
+ 833 007a 0000     		.space	2
+ 834              	.LC3:
+ 835 007c 5B455252 		.ascii	"[ERROR] Invalid distance. Use: GO <1..500> (in cm)\015"
+ARM GAS  C:\Users\KhSof\AppData\Local\Temp\ccNilIUG.s 			page 20
+
+
+ 835      4F525D20 
+ 835      496E7661 
+ 835      6C696420 
+ 835      64697374 
+ 836 00af 0A00     		.ascii	"\012\000"
+ 837 00b1 000000   		.space	3
+ 838              	.LC4:
+ 839 00b4 5B455252 		.ascii	"[ERROR] Distance too small for encoder resolution.\015"
+ 839      4F525D20 
+ 839      44697374 
+ 839      616E6365 
+ 839      20746F6F 
+ 840 00e7 0A00     		.ascii	"\012\000"
+ 841 00e9 000000   		.space	3
+ 842              	.LC5:
+ 843 00ec 5B494E46 		.ascii	"[INFO] Start moving: target = %.1f cm (%u pulses)\015"
+ 843      4F5D2053 
+ 843      74617274 
+ 843      206D6F76 
+ 843      696E673A 
+ 844 011e 0A00     		.ascii	"\012\000"
+ 845              	.LC6:
+ 846 0120 53544F50 		.ascii	"STOP\000"
+ 846      00
+ 847 0125 000000   		.space	3
+ 848              	.LC7:
+ 849 0128 5B494E46 		.ascii	"[INFO] Stopped by user command.\015\012\000"
+ 849      4F5D2053 
+ 849      746F7070 
+ 849      65642062 
+ 849      79207573 
+ 850 014a 0000     		.space	2
+ 851              	.LC8:
+ 852 014c 52455345 		.ascii	"RESET\000"
+ 852      5400
+ 853 0152 0000     		.space	2
+ 854              	.LC9:
+ 855 0154 5B494E46 		.ascii	"[INFO] Distance counter reset to 0.\015\012\000"
+ 855      4F5D2044 
+ 855      69737461 
+ 855      6E636520 
+ 855      636F756E 
+ 856 017a 0000     		.space	2
+ 857              	.LC10:
+ 858 017c 53544154 		.ascii	"STATUS\000"
+ 858      555300
+ 859 0183 00       		.space	1
+ 860              	.LC11:
+ 861 0184 5B535441 		.ascii	"[STATUS] Pulses: %u | Revs: %.2f | Dist: %.2f cm | "
+ 861      5455535D 
+ 861      2050756C 
+ 861      7365733A 
+ 861      20257520 
+ 862 01b7 4D6F7669 		.ascii	"Moving: %d\015\012\000"
+ 862      6E673A20 
+ 862      25640D0A 
+ 862      00
+ARM GAS  C:\Users\KhSof\AppData\Local\Temp\ccNilIUG.s 			page 21
+
+
+ 863              	.LC12:
+ 864 01c4 5B455252 		.ascii	"[ERROR] Unknown cmd. Available: GO <cm>, STOP, RESE"
+ 864      4F525D20 
+ 864      556E6B6E 
+ 864      6F776E20 
+ 864      636D642E 
+ 865 01f7 542C2053 		.ascii	"T, STATUS\015\012\000"
+ 865      54415455 
+ 865      530D0A00 
+ 866 0203 00       		.space	1
+ 867              	.LC13:
+ 868 0204 0D0A3D3D 		.ascii	"\015\012=== Project 13: Robot Platform Odometer Rea"
+ 868      3D205072 
+ 868      6F6A6563 
+ 868      74203133 
+ 868      3A20526F 
+ 869 0231 6479203D 		.ascii	"dy ===\015\012\000"
+ 869      3D3D0D0A 
+ 869      00
+ 870 023a 0000     		.space	2
+ 871              	.LC14:
+ 872 023c 436F6D6D 		.ascii	"Commands: GO <cm>, STOP, RESET, STATUS\015\012\000"
+ 872      616E6473 
+ 872      3A20474F 
+ 872      203C636D 
+ 872      3E2C2053 
+ 873 0265 000000   		.space	3
+ 874              	.LC15:
+ 875 0268 5B444F4E 		.ascii	"[DONE] Target reached! Pulses: %u | Revs: %.2f | Ca"
+ 875      455D2054 
+ 875      61726765 
+ 875      74207265 
+ 875      61636865 
+ 876 029b 6C632044 		.ascii	"lc Dist: %.2f cm\015\012\000"
+ 876      6973743A 
+ 876      20252E32 
+ 876      6620636D 
+ 876      0D0A00
+ 877 02ae 0000     		.space	2
+ 878              	.LC16:
+ 879 02b0 52756E20 		.ascii	"Run -> Pulses: %u / %u | Dist: %.1f cm\015\012\000"
+ 879      2D3E2050 
+ 879      756C7365 
+ 879      733A2025 
+ 879      75202F20 
+ 880              		.bss
+ 881              		.align	2
+ 882              		.set	.LANCHOR0,. + 0
+ 883              		.type	rxIndex, %object
+ 884              		.size	rxIndex, 1
+ 885              	rxIndex:
+ 886 0000 00       		.space	1
+ 887              		.type	cmdReady, %object
+ 888              		.size	cmdReady, 1
+ 889              	cmdReady:
+ 890 0001 00       		.space	1
+ 891              		.type	isMoving, %object
+ARM GAS  C:\Users\KhSof\AppData\Local\Temp\ccNilIUG.s 			page 22
+
+
+ 892              		.size	isMoving, 1
+ 893              	isMoving:
+ 894 0002 00       		.space	1
+ 895 0003 00       		.space	1
+ 896              		.type	prevPulses, %object
+ 897              		.size	prevPulses, 2
+ 898              	prevPulses:
+ 899 0004 0000     		.space	2
+ 900              		.type	stallTicks, %object
+ 901              		.size	stallTicks, 2
+ 902              	stallTicks:
+ 903 0006 0000     		.space	2
+ 904              		.type	diagDivider, %object
+ 905              		.size	diagDivider, 1
+ 906              	diagDivider:
+ 907 0008 00       		.space	1
+ 908              		.type	diagPrintFlag, %object
+ 909              		.size	diagPrintFlag, 1
+ 910              	diagPrintFlag:
+ 911 0009 00       		.space	1
+ 912 000a 0000     		.space	2
+ 913              		.type	targetDistanceCm, %object
+ 914              		.size	targetDistanceCm, 4
+ 915              	targetDistanceCm:
+ 916 000c 00000000 		.space	4
+ 917              		.type	targetPulses, %object
+ 918              		.size	targetPulses, 2
+ 919              	targetPulses:
+ 920 0010 0000     		.space	2
+ 921              		.text
+ 922              	.Letext0:
+ 923              		.file 2 "d:\\programs\\psoc creator\\4.4\\psoc creator\\import\\gnu\\arm\\5.4.1\\arm-none-eabi\\in
+ 924              		.file 3 "d:\\programs\\psoc creator\\4.4\\psoc creator\\import\\gnu\\arm\\5.4.1\\arm-none-eabi\\in
+ 925              		.file 4 "Generated_Source\\PSoC5/cytypes.h"
+ 926              		.file 5 "Generated_Source\\PSoC5/core_cm3.h"
+ 927              		.file 6 "Generated_Source\\PSoC5/UART.h"
+ 928              		.file 7 "Generated_Source\\PSoC5/Pin_IN1.h"
+ 929              		.file 8 "Generated_Source\\PSoC5/Pin_IN2.h"
+ 930              		.file 9 "Generated_Source\\PSoC5/Pin_IN3.h"
+ 931              		.file 10 "Generated_Source\\PSoC5/Pin_IN4.h"
+ 932              		.file 11 "Generated_Source\\PSoC5/PWM.h"
+ 933              		.file 12 "Generated_Source\\PSoC5/Timer.h"
+ 934              		.file 13 "Generated_Source\\PSoC5/Counter.h"
+ 935              		.file 14 "d:\\programs\\psoc creator\\4.4\\psoc creator\\import\\gnu\\arm\\5.4.1\\arm-none-eabi\\i
+ 936              		.file 15 "d:\\programs\\psoc creator\\4.4\\psoc creator\\import\\gnu\\arm\\5.4.1\\arm-none-eabi\\i
+ 937              		.file 16 "d:\\programs\\psoc creator\\4.4\\psoc creator\\import\\gnu\\arm\\5.4.1\\arm-none-eabi\\i
+ 938              		.file 17 "Generated_Source\\PSoC5/isr_UART.h"
+ 939              		.file 18 "Generated_Source\\PSoC5/isr_Timer.h"
+ 940              		.section	.debug_info,"",%progbits
+ 941              	.Ldebug_info0:
+ 942 0000 32090000 		.4byte	0x932
+ 943 0004 0400     		.2byte	0x4
+ 944 0006 00000000 		.4byte	.Ldebug_abbrev0
+ 945 000a 04       		.byte	0x4
+ 946 000b 01       		.uleb128 0x1
+ 947 000c 86030000 		.4byte	.LASF71
+ 948 0010 0C       		.byte	0xc
+ARM GAS  C:\Users\KhSof\AppData\Local\Temp\ccNilIUG.s 			page 23
+
+
+ 949 0011 CB020000 		.4byte	.LASF72
+ 950 0015 83020000 		.4byte	.LASF73
+ 951 0019 00000000 		.4byte	.Ldebug_ranges0+0
+ 952 001d 00000000 		.4byte	0
+ 953 0021 00000000 		.4byte	.Ldebug_line0
+ 954 0025 02       		.uleb128 0x2
+ 955 0026 01       		.byte	0x1
+ 956 0027 06       		.byte	0x6
+ 957 0028 A2010000 		.4byte	.LASF0
+ 958 002c 03       		.uleb128 0x3
+ 959 002d 39010000 		.4byte	.LASF3
+ 960 0031 02       		.byte	0x2
+ 961 0032 1D       		.byte	0x1d
+ 962 0033 37000000 		.4byte	0x37
+ 963 0037 02       		.uleb128 0x2
+ 964 0038 01       		.byte	0x1
+ 965 0039 08       		.byte	0x8
+ 966 003a 19010000 		.4byte	.LASF1
+ 967 003e 02       		.uleb128 0x2
+ 968 003f 02       		.byte	0x2
+ 969 0040 05       		.byte	0x5
+ 970 0041 2A000000 		.4byte	.LASF2
+ 971 0045 03       		.uleb128 0x3
+ 972 0046 5C000000 		.4byte	.LASF4
+ 973 004a 02       		.byte	0x2
+ 974 004b 2B       		.byte	0x2b
+ 975 004c 50000000 		.4byte	0x50
+ 976 0050 02       		.uleb128 0x2
+ 977 0051 02       		.byte	0x2
+ 978 0052 07       		.byte	0x7
+ 979 0053 14020000 		.4byte	.LASF5
+ 980 0057 03       		.uleb128 0x3
+ 981 0058 26030000 		.4byte	.LASF6
+ 982 005c 02       		.byte	0x2
+ 983 005d 3F       		.byte	0x3f
+ 984 005e 62000000 		.4byte	0x62
+ 985 0062 02       		.uleb128 0x2
+ 986 0063 04       		.byte	0x4
+ 987 0064 05       		.byte	0x5
+ 988 0065 F9000000 		.4byte	.LASF7
+ 989 0069 02       		.uleb128 0x2
+ 990 006a 04       		.byte	0x4
+ 991 006b 07       		.byte	0x7
+ 992 006c E0020000 		.4byte	.LASF8
+ 993 0070 02       		.uleb128 0x2
+ 994 0071 08       		.byte	0x8
+ 995 0072 05       		.byte	0x5
+ 996 0073 B4000000 		.4byte	.LASF9
+ 997 0077 02       		.uleb128 0x2
+ 998 0078 08       		.byte	0x8
+ 999 0079 07       		.byte	0x7
+ 1000 007a AE010000 		.4byte	.LASF10
+ 1001 007e 04       		.uleb128 0x4
+ 1002 007f 04       		.byte	0x4
+ 1003 0080 05       		.byte	0x5
+ 1004 0081 696E7400 		.ascii	"int\000"
+ 1005 0085 02       		.uleb128 0x2
+ARM GAS  C:\Users\KhSof\AppData\Local\Temp\ccNilIUG.s 			page 24
+
+
+ 1006 0086 04       		.byte	0x4
+ 1007 0087 07       		.byte	0x7
+ 1008 0088 C5010000 		.4byte	.LASF11
+ 1009 008c 03       		.uleb128 0x3
+ 1010 008d 8B000000 		.4byte	.LASF12
+ 1011 0091 03       		.byte	0x3
+ 1012 0092 18       		.byte	0x18
+ 1013 0093 2C000000 		.4byte	0x2c
+ 1014 0097 03       		.uleb128 0x3
+ 1015 0098 D2010000 		.4byte	.LASF13
+ 1016 009c 03       		.byte	0x3
+ 1017 009d 24       		.byte	0x24
+ 1018 009e 45000000 		.4byte	0x45
+ 1019 00a2 03       		.uleb128 0x3
+ 1020 00a3 62020000 		.4byte	.LASF14
+ 1021 00a7 03       		.byte	0x3
+ 1022 00a8 2C       		.byte	0x2c
+ 1023 00a9 57000000 		.4byte	0x57
+ 1024 00ad 05       		.uleb128 0x5
+ 1025 00ae 93000000 		.4byte	.LASF15
+ 1026 00b2 04       		.byte	0x4
+ 1027 00b3 E801     		.2byte	0x1e8
+ 1028 00b5 37000000 		.4byte	0x37
+ 1029 00b9 02       		.uleb128 0x2
+ 1030 00ba 04       		.byte	0x4
+ 1031 00bb 04       		.byte	0x4
+ 1032 00bc AE000000 		.4byte	.LASF16
+ 1033 00c0 02       		.uleb128 0x2
+ 1034 00c1 08       		.byte	0x8
+ 1035 00c2 04       		.byte	0x4
+ 1036 00c3 F2020000 		.4byte	.LASF17
+ 1037 00c7 02       		.uleb128 0x2
+ 1038 00c8 01       		.byte	0x1
+ 1039 00c9 08       		.byte	0x8
+ 1040 00ca E8000000 		.4byte	.LASF18
+ 1041 00ce 02       		.uleb128 0x2
+ 1042 00cf 08       		.byte	0x8
+ 1043 00d0 04       		.byte	0x4
+ 1044 00d1 7B010000 		.4byte	.LASF19
+ 1045 00d5 02       		.uleb128 0x2
+ 1046 00d6 04       		.byte	0x4
+ 1047 00d7 07       		.byte	0x7
+ 1048 00d8 10010000 		.4byte	.LASF20
+ 1049 00dc 06       		.uleb128 0x6
+ 1050 00dd 04       		.byte	0x4
+ 1051 00de C7000000 		.4byte	0xc7
+ 1052 00e2 06       		.uleb128 0x6
+ 1053 00e3 04       		.byte	0x4
+ 1054 00e4 E8000000 		.4byte	0xe8
+ 1055 00e8 07       		.uleb128 0x7
+ 1056 00e9 C7000000 		.4byte	0xc7
+ 1057 00ed 08       		.uleb128 0x8
+ 1058 00ee 8C000000 		.4byte	0x8c
+ 1059 00f2 08       		.uleb128 0x8
+ 1060 00f3 97000000 		.4byte	0x97
+ 1061 00f7 09       		.uleb128 0x9
+ 1062 00f8 07030000 		.4byte	.LASF22
+ARM GAS  C:\Users\KhSof\AppData\Local\Temp\ccNilIUG.s 			page 25
+
+
+ 1063 00fc 01       		.byte	0x1
+ 1064 00fd 40       		.byte	0x40
+ 1065 00fe 00000000 		.4byte	.LFB67
+ 1066 0102 64000000 		.4byte	.LFE67-.LFB67
+ 1067 0106 01       		.uleb128 0x1
+ 1068 0107 9C       		.byte	0x9c
+ 1069 0108 4A010000 		.4byte	0x14a
+ 1070 010c 0A       		.uleb128 0xa
+ 1071 010d 27020000 		.4byte	.LASF21
+ 1072 0111 01       		.byte	0x1
+ 1073 0112 41       		.byte	0x41
+ 1074 0113 8C000000 		.4byte	0x8c
+ 1075 0117 00000000 		.4byte	.LLST0
+ 1076 011b 0B       		.uleb128 0xb
+ 1077 011c 0C000000 		.4byte	.LBB2
+ 1078 0120 58000000 		.4byte	.LBE2-.LBB2
+ 1079 0124 40010000 		.4byte	0x140
+ 1080 0128 0C       		.uleb128 0xc
+ 1081 0129 636800   		.ascii	"ch\000"
+ 1082 012c 01       		.byte	0x1
+ 1083 012d 43       		.byte	0x43
+ 1084 012e C7000000 		.4byte	0xc7
+ 1085 0132 13000000 		.4byte	.LLST1
+ 1086 0136 0D       		.uleb128 0xd
+ 1087 0137 10000000 		.4byte	.LVL1
+ 1088 013b 38080000 		.4byte	0x838
+ 1089 013f 00       		.byte	0
+ 1090 0140 0D       		.uleb128 0xd
+ 1091 0141 06000000 		.4byte	.LVL0
+ 1092 0145 43080000 		.4byte	0x843
+ 1093 0149 00       		.byte	0
+ 1094 014a 09       		.uleb128 0x9
+ 1095 014b 63010000 		.4byte	.LASF23
+ 1096 014f 01       		.byte	0x1
+ 1097 0150 23       		.byte	0x23
+ 1098 0151 00000000 		.4byte	.LFB64
+ 1099 0155 28000000 		.4byte	.LFE64-.LFB64
+ 1100 0159 01       		.uleb128 0x1
+ 1101 015a 9C       		.byte	0x9c
+ 1102 015b D0010000 		.4byte	0x1d0
+ 1103 015f 0E       		.uleb128 0xe
+ 1104 0160 08000000 		.4byte	.LVL5
+ 1105 0164 4E080000 		.4byte	0x84e
+ 1106 0168 72010000 		.4byte	0x172
+ 1107 016c 0F       		.uleb128 0xf
+ 1108 016d 01       		.uleb128 0x1
+ 1109 016e 50       		.byte	0x50
+ 1110 016f 01       		.uleb128 0x1
+ 1111 0170 30       		.byte	0x30
+ 1112 0171 00       		.byte	0
+ 1113 0172 0E       		.uleb128 0xe
+ 1114 0173 0E000000 		.4byte	.LVL6
+ 1115 0177 59080000 		.4byte	0x859
+ 1116 017b 85010000 		.4byte	0x185
+ 1117 017f 0F       		.uleb128 0xf
+ 1118 0180 01       		.uleb128 0x1
+ 1119 0181 50       		.byte	0x50
+ARM GAS  C:\Users\KhSof\AppData\Local\Temp\ccNilIUG.s 			page 26
+
+
+ 1120 0182 01       		.uleb128 0x1
+ 1121 0183 31       		.byte	0x31
+ 1122 0184 00       		.byte	0
+ 1123 0185 0E       		.uleb128 0xe
+ 1124 0186 14000000 		.4byte	.LVL7
+ 1125 018a 64080000 		.4byte	0x864
+ 1126 018e 98010000 		.4byte	0x198
+ 1127 0192 0F       		.uleb128 0xf
+ 1128 0193 01       		.uleb128 0x1
+ 1129 0194 50       		.byte	0x50
+ 1130 0195 01       		.uleb128 0x1
+ 1131 0196 31       		.byte	0x31
+ 1132 0197 00       		.byte	0
+ 1133 0198 0E       		.uleb128 0xe
+ 1134 0199 1A000000 		.4byte	.LVL8
+ 1135 019d 6F080000 		.4byte	0x86f
+ 1136 01a1 AB010000 		.4byte	0x1ab
+ 1137 01a5 0F       		.uleb128 0xf
+ 1138 01a6 01       		.uleb128 0x1
+ 1139 01a7 50       		.byte	0x50
+ 1140 01a8 01       		.uleb128 0x1
+ 1141 01a9 30       		.byte	0x30
+ 1142 01aa 00       		.byte	0
+ 1143 01ab 0E       		.uleb128 0xe
+ 1144 01ac 20000000 		.4byte	.LVL9
+ 1145 01b0 7A080000 		.4byte	0x87a
+ 1146 01b4 BF010000 		.4byte	0x1bf
+ 1147 01b8 0F       		.uleb128 0xf
+ 1148 01b9 01       		.uleb128 0x1
+ 1149 01ba 50       		.byte	0x50
+ 1150 01bb 02       		.uleb128 0x2
+ 1151 01bc 09       		.byte	0x9
+ 1152 01bd 82       		.byte	0x82
+ 1153 01be 00       		.byte	0
+ 1154 01bf 10       		.uleb128 0x10
+ 1155 01c0 26000000 		.4byte	.LVL10
+ 1156 01c4 85080000 		.4byte	0x885
+ 1157 01c8 0F       		.uleb128 0xf
+ 1158 01c9 01       		.uleb128 0x1
+ 1159 01ca 50       		.byte	0x50
+ 1160 01cb 02       		.uleb128 0x2
+ 1161 01cc 09       		.byte	0x9
+ 1162 01cd 82       		.byte	0x82
+ 1163 01ce 00       		.byte	0
+ 1164 01cf 00       		.byte	0
+ 1165 01d0 09       		.uleb128 0x9
+ 1166 01d1 39020000 		.4byte	.LASF24
+ 1167 01d5 01       		.byte	0x1
+ 1168 01d6 2D       		.byte	0x2d
+ 1169 01d7 00000000 		.4byte	.LFB65
+ 1170 01db 34000000 		.4byte	.LFE65-.LFB65
+ 1171 01df 01       		.uleb128 0x1
+ 1172 01e0 9C       		.byte	0x9c
+ 1173 01e1 54020000 		.4byte	0x254
+ 1174 01e5 0E       		.uleb128 0xe
+ 1175 01e6 08000000 		.4byte	.LVL11
+ 1176 01ea 7A080000 		.4byte	0x87a
+ARM GAS  C:\Users\KhSof\AppData\Local\Temp\ccNilIUG.s 			page 27
+
+
+ 1177 01ee F8010000 		.4byte	0x1f8
+ 1178 01f2 0F       		.uleb128 0xf
+ 1179 01f3 01       		.uleb128 0x1
+ 1180 01f4 50       		.byte	0x50
+ 1181 01f5 01       		.uleb128 0x1
+ 1182 01f6 30       		.byte	0x30
+ 1183 01f7 00       		.byte	0
+ 1184 01f8 0E       		.uleb128 0xe
+ 1185 01f9 0E000000 		.4byte	.LVL12
+ 1186 01fd 85080000 		.4byte	0x885
+ 1187 0201 0B020000 		.4byte	0x20b
+ 1188 0205 0F       		.uleb128 0xf
+ 1189 0206 01       		.uleb128 0x1
+ 1190 0207 50       		.byte	0x50
+ 1191 0208 01       		.uleb128 0x1
+ 1192 0209 30       		.byte	0x30
+ 1193 020a 00       		.byte	0
+ 1194 020b 0E       		.uleb128 0xe
+ 1195 020c 14000000 		.4byte	.LVL13
+ 1196 0210 4E080000 		.4byte	0x84e
+ 1197 0214 1E020000 		.4byte	0x21e
+ 1198 0218 0F       		.uleb128 0xf
+ 1199 0219 01       		.uleb128 0x1
+ 1200 021a 50       		.byte	0x50
+ 1201 021b 01       		.uleb128 0x1
+ 1202 021c 31       		.byte	0x31
+ 1203 021d 00       		.byte	0
+ 1204 021e 0E       		.uleb128 0xe
+ 1205 021f 1A000000 		.4byte	.LVL14
+ 1206 0223 59080000 		.4byte	0x859
+ 1207 0227 31020000 		.4byte	0x231
+ 1208 022b 0F       		.uleb128 0xf
+ 1209 022c 01       		.uleb128 0x1
+ 1210 022d 50       		.byte	0x50
+ 1211 022e 01       		.uleb128 0x1
+ 1212 022f 31       		.byte	0x31
+ 1213 0230 00       		.byte	0
+ 1214 0231 0E       		.uleb128 0xe
+ 1215 0232 20000000 		.4byte	.LVL15
+ 1216 0236 64080000 		.4byte	0x864
+ 1217 023a 44020000 		.4byte	0x244
+ 1218 023e 0F       		.uleb128 0xf
+ 1219 023f 01       		.uleb128 0x1
+ 1220 0240 50       		.byte	0x50
+ 1221 0241 01       		.uleb128 0x1
+ 1222 0242 31       		.byte	0x31
+ 1223 0243 00       		.byte	0
+ 1224 0244 10       		.uleb128 0x10
+ 1225 0245 26000000 		.4byte	.LVL16
+ 1226 0249 6F080000 		.4byte	0x86f
+ 1227 024d 0F       		.uleb128 0xf
+ 1228 024e 01       		.uleb128 0x1
+ 1229 024f 50       		.byte	0x50
+ 1230 0250 01       		.uleb128 0x1
+ 1231 0251 31       		.byte	0x31
+ 1232 0252 00       		.byte	0
+ 1233 0253 00       		.byte	0
+ARM GAS  C:\Users\KhSof\AppData\Local\Temp\ccNilIUG.s 			page 28
+
+
+ 1234 0254 09       		.uleb128 0x9
+ 1235 0255 14040000 		.4byte	.LASF25
+ 1236 0259 01       		.byte	0x1
+ 1237 025a 53       		.byte	0x53
+ 1238 025b 00000000 		.4byte	.LFB68
+ 1239 025f 78000000 		.4byte	.LFE68-.LFB68
+ 1240 0263 01       		.uleb128 0x1
+ 1241 0264 9C       		.byte	0x9c
+ 1242 0265 A7020000 		.4byte	0x2a7
+ 1243 0269 0A       		.uleb128 0xa
+ 1244 026a F9020000 		.4byte	.LASF26
+ 1245 026e 01       		.byte	0x1
+ 1246 026f 56       		.byte	0x56
+ 1247 0270 97000000 		.4byte	0x97
+ 1248 0274 31000000 		.4byte	.LLST2
+ 1249 0278 0D       		.uleb128 0xd
+ 1250 0279 06000000 		.4byte	.LVL17
+ 1251 027d 90080000 		.4byte	0x890
+ 1252 0281 0D       		.uleb128 0xd
+ 1253 0282 0A000000 		.4byte	.LVL18
+ 1254 0286 9B080000 		.4byte	0x89b
+ 1255 028a 0D       		.uleb128 0xd
+ 1256 028b 38000000 		.4byte	.LVL20
+ 1257 028f D0010000 		.4byte	0x1d0
+ 1258 0293 10       		.uleb128 0x10
+ 1259 0294 3E000000 		.4byte	.LVL21
+ 1260 0298 A6080000 		.4byte	0x8a6
+ 1261 029c 0F       		.uleb128 0xf
+ 1262 029d 01       		.uleb128 0x1
+ 1263 029e 50       		.byte	0x50
+ 1264 029f 05       		.uleb128 0x5
+ 1265 02a0 03       		.byte	0x3
+ 1266 02a1 00000000 		.4byte	.LC0
+ 1267 02a5 00       		.byte	0
+ 1268 02a6 00       		.byte	0
+ 1269 02a7 09       		.uleb128 0x9
+ 1270 02a8 6A030000 		.4byte	.LASF27
+ 1271 02ac 01       		.byte	0x1
+ 1272 02ad 39       		.byte	0x39
+ 1273 02ae 00000000 		.4byte	.LFB66
+ 1274 02b2 18000000 		.4byte	.LFE66-.LFB66
+ 1275 02b6 01       		.uleb128 0x1
+ 1276 02b7 9C       		.byte	0x9c
+ 1277 02b8 CC020000 		.4byte	0x2cc
+ 1278 02bc 10       		.uleb128 0x10
+ 1279 02bd 08000000 		.4byte	.LVL24
+ 1280 02c1 B1080000 		.4byte	0x8b1
+ 1281 02c5 0F       		.uleb128 0xf
+ 1282 02c6 01       		.uleb128 0x1
+ 1283 02c7 50       		.byte	0x50
+ 1284 02c8 01       		.uleb128 0x1
+ 1285 02c9 30       		.byte	0x30
+ 1286 02ca 00       		.byte	0
+ 1287 02cb 00       		.byte	0
+ 1288 02cc 11       		.uleb128 0x11
+ 1289 02cd 5A030000 		.4byte	.LASF28
+ 1290 02d1 01       		.byte	0x1
+ARM GAS  C:\Users\KhSof\AppData\Local\Temp\ccNilIUG.s 			page 29
+
+
+ 1291 02d2 6E       		.byte	0x6e
+ 1292 02d3 00000000 		.4byte	.LFB69
+ 1293 02d7 78010000 		.4byte	.LFE69-.LFB69
+ 1294 02db 01       		.uleb128 0x1
+ 1295 02dc 9C       		.byte	0x9c
+ 1296 02dd 2B050000 		.4byte	0x52b
+ 1297 02e1 12       		.uleb128 0x12
+ 1298 02e2 636D6400 		.ascii	"cmd\000"
+ 1299 02e6 01       		.byte	0x1
+ 1300 02e7 6E       		.byte	0x6e
+ 1301 02e8 E2000000 		.4byte	0xe2
+ 1302 02ec 4F000000 		.4byte	.LLST3
+ 1303 02f0 13       		.uleb128 0x13
+ 1304 02f1 6D736700 		.ascii	"msg\000"
+ 1305 02f5 01       		.byte	0x1
+ 1306 02f6 6F       		.byte	0x6f
+ 1307 02f7 2B050000 		.4byte	0x52b
+ 1308 02fb 03       		.uleb128 0x3
+ 1309 02fc 91       		.byte	0x91
+ 1310 02fd 907F     		.sleb128 -112
+ 1311 02ff 0B       		.uleb128 0xb
+ 1312 0300 12000000 		.4byte	.LBB3
+ 1313 0304 8E000000 		.4byte	.LBE3-.LBB3
+ 1314 0308 D6030000 		.4byte	0x3d6
+ 1315 030c 14       		.uleb128 0x14
+ 1316 030d 99000000 		.4byte	.LASF29
+ 1317 0311 01       		.byte	0x1
+ 1318 0312 77       		.byte	0x77
+ 1319 0313 DC000000 		.4byte	0xdc
+ 1320 0317 03       		.uleb128 0x3
+ 1321 0318 91       		.byte	0x91
+ 1322 0319 8C7F     		.sleb128 -116
+ 1323 031b 0A       		.uleb128 0xa
+ 1324 031c FA010000 		.4byte	.LASF30
+ 1325 0320 01       		.byte	0x1
+ 1326 0321 78       		.byte	0x78
+ 1327 0322 B9000000 		.4byte	0xb9
+ 1328 0326 BA000000 		.4byte	.LLST4
+ 1329 032a 0E       		.uleb128 0xe
+ 1330 032b 22000000 		.4byte	.LVL27
+ 1331 032f A6080000 		.4byte	0x8a6
+ 1332 0333 41030000 		.4byte	0x341
+ 1333 0337 0F       		.uleb128 0xf
+ 1334 0338 01       		.uleb128 0x1
+ 1335 0339 50       		.byte	0x50
+ 1336 033a 05       		.uleb128 0x5
+ 1337 033b 03       		.byte	0x3
+ 1338 033c 44000000 		.4byte	.LC2
+ 1339 0340 00       		.byte	0
+ 1340 0341 0E       		.uleb128 0xe
+ 1341 0342 2E000000 		.4byte	.LVL29
+ 1342 0346 BC080000 		.4byte	0x8bc
+ 1343 034a 5C030000 		.4byte	0x35c
+ 1344 034e 0F       		.uleb128 0xf
+ 1345 034f 01       		.uleb128 0x1
+ 1346 0350 50       		.byte	0x50
+ 1347 0351 02       		.uleb128 0x2
+ARM GAS  C:\Users\KhSof\AppData\Local\Temp\ccNilIUG.s 			page 30
+
+
+ 1348 0352 74       		.byte	0x74
+ 1349 0353 00       		.sleb128 0
+ 1350 0354 0F       		.uleb128 0xf
+ 1351 0355 01       		.uleb128 0x1
+ 1352 0356 51       		.byte	0x51
+ 1353 0357 03       		.uleb128 0x3
+ 1354 0358 91       		.byte	0x91
+ 1355 0359 8C7F     		.sleb128 -116
+ 1356 035b 00       		.byte	0
+ 1357 035c 0E       		.uleb128 0xe
+ 1358 035d 4E000000 		.4byte	.LVL33
+ 1359 0361 A6080000 		.4byte	0x8a6
+ 1360 0365 73030000 		.4byte	0x373
+ 1361 0369 0F       		.uleb128 0xf
+ 1362 036a 01       		.uleb128 0x1
+ 1363 036b 50       		.byte	0x50
+ 1364 036c 05       		.uleb128 0x5
+ 1365 036d 03       		.byte	0x3
+ 1366 036e 7C000000 		.4byte	.LC3
+ 1367 0372 00       		.byte	0
+ 1368 0373 0D       		.uleb128 0xd
+ 1369 0374 54000000 		.4byte	.LVL34
+ 1370 0378 A7020000 		.4byte	0x2a7
+ 1371 037c 0E       		.uleb128 0xe
+ 1372 037d 78000000 		.4byte	.LVL39
+ 1373 0381 A6080000 		.4byte	0x8a6
+ 1374 0385 93030000 		.4byte	0x393
+ 1375 0389 0F       		.uleb128 0xf
+ 1376 038a 01       		.uleb128 0x1
+ 1377 038b 50       		.byte	0x50
+ 1378 038c 05       		.uleb128 0x5
+ 1379 038d 03       		.byte	0x3
+ 1380 038e B4000000 		.4byte	.LC4
+ 1381 0392 00       		.byte	0
+ 1382 0393 0E       		.uleb128 0xe
+ 1383 0394 90000000 		.4byte	.LVL41
+ 1384 0398 C7080000 		.4byte	0x8c7
+ 1385 039c B7030000 		.4byte	0x3b7
+ 1386 03a0 0F       		.uleb128 0xf
+ 1387 03a1 01       		.uleb128 0x1
+ 1388 03a2 50       		.byte	0x50
+ 1389 03a3 03       		.uleb128 0x3
+ 1390 03a4 91       		.byte	0x91
+ 1391 03a5 907F     		.sleb128 -112
+ 1392 03a7 0F       		.uleb128 0xf
+ 1393 03a8 01       		.uleb128 0x1
+ 1394 03a9 51       		.byte	0x51
+ 1395 03aa 02       		.uleb128 0x2
+ 1396 03ab 08       		.byte	0x8
+ 1397 03ac 60       		.byte	0x60
+ 1398 03ad 0F       		.uleb128 0xf
+ 1399 03ae 01       		.uleb128 0x1
+ 1400 03af 52       		.byte	0x52
+ 1401 03b0 05       		.uleb128 0x5
+ 1402 03b1 03       		.byte	0x3
+ 1403 03b2 EC000000 		.4byte	.LC5
+ 1404 03b6 00       		.byte	0
+ARM GAS  C:\Users\KhSof\AppData\Local\Temp\ccNilIUG.s 			page 31
+
+
+ 1405 03b7 0E       		.uleb128 0xe
+ 1406 03b8 96000000 		.4byte	.LVL42
+ 1407 03bc A6080000 		.4byte	0x8a6
+ 1408 03c0 CC030000 		.4byte	0x3cc
+ 1409 03c4 0F       		.uleb128 0xf
+ 1410 03c5 01       		.uleb128 0x1
+ 1411 03c6 50       		.byte	0x50
+ 1412 03c7 03       		.uleb128 0x3
+ 1413 03c8 91       		.byte	0x91
+ 1414 03c9 907F     		.sleb128 -112
+ 1415 03cb 00       		.byte	0
+ 1416 03cc 0D       		.uleb128 0xd
+ 1417 03cd A0000000 		.4byte	.LVL43
+ 1418 03d1 4A010000 		.4byte	0x14a
+ 1419 03d5 00       		.byte	0
+ 1420 03d6 0B       		.uleb128 0xb
+ 1421 03d7 E6000000 		.4byte	.LBB4
+ 1422 03db 46000000 		.4byte	.LBE4-.LBB4
+ 1423 03df 55040000 		.4byte	0x455
+ 1424 03e3 0A       		.uleb128 0xa
+ 1425 03e4 76020000 		.4byte	.LASF31
+ 1426 03e8 01       		.byte	0x1
+ 1427 03e9 9B       		.byte	0x9b
+ 1428 03ea 97000000 		.4byte	0x97
+ 1429 03ee D8000000 		.4byte	.LLST5
+ 1430 03f2 0A       		.uleb128 0xa
+ 1431 03f3 26040000 		.4byte	.LASF32
+ 1432 03f7 01       		.byte	0x1
+ 1433 03f8 9C       		.byte	0x9c
+ 1434 03f9 B9000000 		.4byte	0xb9
+ 1435 03fd EB000000 		.4byte	.LLST6
+ 1436 0401 0A       		.uleb128 0xa
+ 1437 0402 FA010000 		.4byte	.LASF30
+ 1438 0406 01       		.byte	0x1
+ 1439 0407 9D       		.byte	0x9d
+ 1440 0408 B9000000 		.4byte	0xb9
+ 1441 040c 09010000 		.4byte	.LLST7
+ 1442 0410 0D       		.uleb128 0xd
+ 1443 0411 EA000000 		.4byte	.LVL53
+ 1444 0415 9B080000 		.4byte	0x89b
+ 1445 0419 0E       		.uleb128 0xe
+ 1446 041a 26010000 		.4byte	.LVL62
+ 1447 041e C7080000 		.4byte	0x8c7
+ 1448 0422 43040000 		.4byte	0x443
+ 1449 0426 0F       		.uleb128 0xf
+ 1450 0427 01       		.uleb128 0x1
+ 1451 0428 50       		.byte	0x50
+ 1452 0429 03       		.uleb128 0x3
+ 1453 042a 91       		.byte	0x91
+ 1454 042b 907F     		.sleb128 -112
+ 1455 042d 0F       		.uleb128 0xf
+ 1456 042e 01       		.uleb128 0x1
+ 1457 042f 51       		.byte	0x51
+ 1458 0430 02       		.uleb128 0x2
+ 1459 0431 08       		.byte	0x8
+ 1460 0432 60       		.byte	0x60
+ 1461 0433 0F       		.uleb128 0xf
+ARM GAS  C:\Users\KhSof\AppData\Local\Temp\ccNilIUG.s 			page 32
+
+
+ 1462 0434 01       		.uleb128 0x1
+ 1463 0435 52       		.byte	0x52
+ 1464 0436 05       		.uleb128 0x5
+ 1465 0437 03       		.byte	0x3
+ 1466 0438 84010000 		.4byte	.LC11
+ 1467 043c 0F       		.uleb128 0xf
+ 1468 043d 01       		.uleb128 0x1
+ 1469 043e 53       		.byte	0x53
+ 1470 043f 02       		.uleb128 0x2
+ 1471 0440 74       		.byte	0x74
+ 1472 0441 00       		.sleb128 0
+ 1473 0442 00       		.byte	0
+ 1474 0443 10       		.uleb128 0x10
+ 1475 0444 2C010000 		.4byte	.LVL63
+ 1476 0448 A6080000 		.4byte	0x8a6
+ 1477 044c 0F       		.uleb128 0xf
+ 1478 044d 01       		.uleb128 0x1
+ 1479 044e 50       		.byte	0x50
+ 1480 044f 03       		.uleb128 0x3
+ 1481 0450 91       		.byte	0x91
+ 1482 0451 907F     		.sleb128 -112
+ 1483 0453 00       		.byte	0
+ 1484 0454 00       		.byte	0
+ 1485 0455 0E       		.uleb128 0xe
+ 1486 0456 0E000000 		.4byte	.LVL26
+ 1487 045a D2080000 		.4byte	0x8d2
+ 1488 045e 77040000 		.4byte	0x477
+ 1489 0462 0F       		.uleb128 0xf
+ 1490 0463 01       		.uleb128 0x1
+ 1491 0464 50       		.byte	0x50
+ 1492 0465 02       		.uleb128 0x2
+ 1493 0466 74       		.byte	0x74
+ 1494 0467 00       		.sleb128 0
+ 1495 0468 0F       		.uleb128 0xf
+ 1496 0469 01       		.uleb128 0x1
+ 1497 046a 51       		.byte	0x51
+ 1498 046b 05       		.uleb128 0x5
+ 1499 046c 03       		.byte	0x3
+ 1500 046d 40000000 		.4byte	.LC1
+ 1501 0471 0F       		.uleb128 0xf
+ 1502 0472 01       		.uleb128 0x1
+ 1503 0473 52       		.byte	0x52
+ 1504 0474 01       		.uleb128 0x1
+ 1505 0475 33       		.byte	0x33
+ 1506 0476 00       		.byte	0
+ 1507 0477 0E       		.uleb128 0xe
+ 1508 0478 AA000000 		.4byte	.LVL45
+ 1509 047c DD080000 		.4byte	0x8dd
+ 1510 0480 94040000 		.4byte	0x494
+ 1511 0484 0F       		.uleb128 0xf
+ 1512 0485 01       		.uleb128 0x1
+ 1513 0486 50       		.byte	0x50
+ 1514 0487 02       		.uleb128 0x2
+ 1515 0488 74       		.byte	0x74
+ 1516 0489 00       		.sleb128 0
+ 1517 048a 0F       		.uleb128 0xf
+ 1518 048b 01       		.uleb128 0x1
+ARM GAS  C:\Users\KhSof\AppData\Local\Temp\ccNilIUG.s 			page 33
+
+
+ 1519 048c 51       		.byte	0x51
+ 1520 048d 05       		.uleb128 0x5
+ 1521 048e 03       		.byte	0x3
+ 1522 048f 20010000 		.4byte	.LC6
+ 1523 0493 00       		.byte	0
+ 1524 0494 0D       		.uleb128 0xd
+ 1525 0495 B0000000 		.4byte	.LVL46
+ 1526 0499 D0010000 		.4byte	0x1d0
+ 1527 049d 0E       		.uleb128 0xe
+ 1528 049e B6000000 		.4byte	.LVL47
+ 1529 04a2 A6080000 		.4byte	0x8a6
+ 1530 04a6 B4040000 		.4byte	0x4b4
+ 1531 04aa 0F       		.uleb128 0xf
+ 1532 04ab 01       		.uleb128 0x1
+ 1533 04ac 50       		.byte	0x50
+ 1534 04ad 05       		.uleb128 0x5
+ 1535 04ae 03       		.byte	0x3
+ 1536 04af 28010000 		.4byte	.LC7
+ 1537 04b3 00       		.byte	0
+ 1538 04b4 0E       		.uleb128 0xe
+ 1539 04b5 C0000000 		.4byte	.LVL48
+ 1540 04b9 DD080000 		.4byte	0x8dd
+ 1541 04bd D1040000 		.4byte	0x4d1
+ 1542 04c1 0F       		.uleb128 0xf
+ 1543 04c2 01       		.uleb128 0x1
+ 1544 04c3 50       		.byte	0x50
+ 1545 04c4 02       		.uleb128 0x2
+ 1546 04c5 74       		.byte	0x74
+ 1547 04c6 00       		.sleb128 0
+ 1548 04c7 0F       		.uleb128 0xf
+ 1549 04c8 01       		.uleb128 0x1
+ 1550 04c9 51       		.byte	0x51
+ 1551 04ca 05       		.uleb128 0x5
+ 1552 04cb 03       		.byte	0x3
+ 1553 04cc 4C010000 		.4byte	.LC8
+ 1554 04d0 00       		.byte	0
+ 1555 04d1 0D       		.uleb128 0xd
+ 1556 04d2 D0000000 		.4byte	.LVL49
+ 1557 04d6 D0010000 		.4byte	0x1d0
+ 1558 04da 0D       		.uleb128 0xd
+ 1559 04db D4000000 		.4byte	.LVL50
+ 1560 04df A7020000 		.4byte	0x2a7
+ 1561 04e3 0E       		.uleb128 0xe
+ 1562 04e4 DA000000 		.4byte	.LVL51
+ 1563 04e8 A6080000 		.4byte	0x8a6
+ 1564 04ec FA040000 		.4byte	0x4fa
+ 1565 04f0 0F       		.uleb128 0xf
+ 1566 04f1 01       		.uleb128 0x1
+ 1567 04f2 50       		.byte	0x50
+ 1568 04f3 05       		.uleb128 0x5
+ 1569 04f4 03       		.byte	0x3
+ 1570 04f5 54010000 		.4byte	.LC9
+ 1571 04f9 00       		.byte	0
+ 1572 04fa 0E       		.uleb128 0xe
+ 1573 04fb E4000000 		.4byte	.LVL52
+ 1574 04ff DD080000 		.4byte	0x8dd
+ 1575 0503 17050000 		.4byte	0x517
+ARM GAS  C:\Users\KhSof\AppData\Local\Temp\ccNilIUG.s 			page 34
+
+
+ 1576 0507 0F       		.uleb128 0xf
+ 1577 0508 01       		.uleb128 0x1
+ 1578 0509 50       		.byte	0x50
+ 1579 050a 02       		.uleb128 0x2
+ 1580 050b 74       		.byte	0x74
+ 1581 050c 00       		.sleb128 0
+ 1582 050d 0F       		.uleb128 0xf
+ 1583 050e 01       		.uleb128 0x1
+ 1584 050f 51       		.byte	0x51
+ 1585 0510 05       		.uleb128 0x5
+ 1586 0511 03       		.byte	0x3
+ 1587 0512 7C010000 		.4byte	.LC10
+ 1588 0516 00       		.byte	0
+ 1589 0517 10       		.uleb128 0x10
+ 1590 0518 34010000 		.4byte	.LVL65
+ 1591 051c A6080000 		.4byte	0x8a6
+ 1592 0520 0F       		.uleb128 0xf
+ 1593 0521 01       		.uleb128 0x1
+ 1594 0522 50       		.byte	0x50
+ 1595 0523 05       		.uleb128 0x5
+ 1596 0524 03       		.byte	0x3
+ 1597 0525 C4010000 		.4byte	.LC12
+ 1598 0529 00       		.byte	0
+ 1599 052a 00       		.byte	0
+ 1600 052b 15       		.uleb128 0x15
+ 1601 052c C7000000 		.4byte	0xc7
+ 1602 0530 3B050000 		.4byte	0x53b
+ 1603 0534 16       		.uleb128 0x16
+ 1604 0535 D5000000 		.4byte	0xd5
+ 1605 0539 5F       		.byte	0x5f
+ 1606 053a 00       		.byte	0
+ 1607 053b 17       		.uleb128 0x17
+ 1608 053c 46000000 		.4byte	.LASF74
+ 1609 0540 01       		.byte	0x1
+ 1610 0541 A7       		.byte	0xa7
+ 1611 0542 7E000000 		.4byte	0x7e
+ 1612 0546 00000000 		.4byte	.LFB70
+ 1613 054a 28010000 		.4byte	.LFE70-.LFB70
+ 1614 054e 01       		.uleb128 0x1
+ 1615 054f 9C       		.byte	0x9c
+ 1616 0550 37070000 		.4byte	0x737
+ 1617 0554 14       		.uleb128 0x14
+ 1618 0555 E4010000 		.4byte	.LASF33
+ 1619 0559 01       		.byte	0x1
+ 1620 055a B8       		.byte	0xb8
+ 1621 055b 37070000 		.4byte	0x737
+ 1622 055f 02       		.uleb128 0x2
+ 1623 0560 91       		.byte	0x91
+ 1624 0561 50       		.sleb128 -48
+ 1625 0562 14       		.uleb128 0x14
+ 1626 0563 87010000 		.4byte	.LASF34
+ 1627 0567 01       		.byte	0x1
+ 1628 0568 B9       		.byte	0xb9
+ 1629 0569 47070000 		.4byte	0x747
+ 1630 056d 03       		.uleb128 0x3
+ 1631 056e 91       		.byte	0x91
+ 1632 056f 807F     		.sleb128 -128
+ARM GAS  C:\Users\KhSof\AppData\Local\Temp\ccNilIUG.s 			page 35
+
+
+ 1633 0571 0B       		.uleb128 0xb
+ 1634 0572 40000000 		.4byte	.LBB5
+ 1635 0576 52000000 		.4byte	.LBE5-.LBB5
+ 1636 057a 07060000 		.4byte	0x607
+ 1637 057e 0A       		.uleb128 0xa
+ 1638 057f F9020000 		.4byte	.LASF26
+ 1639 0583 01       		.byte	0x1
+ 1640 0584 BD       		.byte	0xbd
+ 1641 0585 97000000 		.4byte	0x97
+ 1642 0589 1C010000 		.4byte	.LLST8
+ 1643 058d 0B       		.uleb128 0xb
+ 1644 058e 4E000000 		.4byte	.LBB6
+ 1645 0592 44000000 		.4byte	.LBE6-.LBB6
+ 1646 0596 FD050000 		.4byte	0x5fd
+ 1647 059a 0A       		.uleb128 0xa
+ 1648 059b 4F030000 		.4byte	.LASF35
+ 1649 059f 01       		.byte	0x1
+ 1650 05a0 C0       		.byte	0xc0
+ 1651 05a1 B9000000 		.4byte	0xb9
+ 1652 05a5 2F010000 		.4byte	.LLST9
+ 1653 05a9 0A       		.uleb128 0xa
+ 1654 05aa 26040000 		.4byte	.LASF32
+ 1655 05ae 01       		.byte	0x1
+ 1656 05af C1       		.byte	0xc1
+ 1657 05b0 B9000000 		.4byte	0xb9
+ 1658 05b4 4D010000 		.4byte	.LLST10
+ 1659 05b8 0D       		.uleb128 0xd
+ 1660 05b9 52000000 		.4byte	.LVL78
+ 1661 05bd D0010000 		.4byte	0x1d0
+ 1662 05c1 0E       		.uleb128 0xe
+ 1663 05c2 8C000000 		.4byte	.LVL88
+ 1664 05c6 C7080000 		.4byte	0x8c7
+ 1665 05ca EB050000 		.4byte	0x5eb
+ 1666 05ce 0F       		.uleb128 0xf
+ 1667 05cf 01       		.uleb128 0x1
+ 1668 05d0 50       		.byte	0x50
+ 1669 05d1 03       		.uleb128 0x3
+ 1670 05d2 91       		.byte	0x91
+ 1671 05d3 807F     		.sleb128 -128
+ 1672 05d5 0F       		.uleb128 0xf
+ 1673 05d6 01       		.uleb128 0x1
+ 1674 05d7 51       		.byte	0x51
+ 1675 05d8 02       		.uleb128 0x2
+ 1676 05d9 08       		.byte	0x8
+ 1677 05da 50       		.byte	0x50
+ 1678 05db 0F       		.uleb128 0xf
+ 1679 05dc 01       		.uleb128 0x1
+ 1680 05dd 52       		.byte	0x52
+ 1681 05de 05       		.uleb128 0x5
+ 1682 05df 03       		.byte	0x3
+ 1683 05e0 68020000 		.4byte	.LC15
+ 1684 05e4 0F       		.uleb128 0xf
+ 1685 05e5 01       		.uleb128 0x1
+ 1686 05e6 53       		.byte	0x53
+ 1687 05e7 02       		.uleb128 0x2
+ 1688 05e8 74       		.byte	0x74
+ 1689 05e9 00       		.sleb128 0
+ARM GAS  C:\Users\KhSof\AppData\Local\Temp\ccNilIUG.s 			page 36
+
+
+ 1690 05ea 00       		.byte	0
+ 1691 05eb 10       		.uleb128 0x10
+ 1692 05ec 92000000 		.4byte	.LVL89
+ 1693 05f0 A6080000 		.4byte	0x8a6
+ 1694 05f4 0F       		.uleb128 0xf
+ 1695 05f5 01       		.uleb128 0x1
+ 1696 05f6 50       		.byte	0x50
+ 1697 05f7 03       		.uleb128 0x3
+ 1698 05f8 91       		.byte	0x91
+ 1699 05f9 807F     		.sleb128 -128
+ 1700 05fb 00       		.byte	0
+ 1701 05fc 00       		.byte	0
+ 1702 05fd 0D       		.uleb128 0xd
+ 1703 05fe 44000000 		.4byte	.LVL76
+ 1704 0602 9B080000 		.4byte	0x89b
+ 1705 0606 00       		.byte	0
+ 1706 0607 0B       		.uleb128 0xb
+ 1707 0608 CE000000 		.4byte	.LBB7
+ 1708 060c 5A000000 		.4byte	.LBE7-.LBB7
+ 1709 0610 71060000 		.4byte	0x671
+ 1710 0614 13       		.uleb128 0x13
+ 1711 0615 7000     		.ascii	"p\000"
+ 1712 0617 01       		.byte	0x1
+ 1713 0618 D5       		.byte	0xd5
+ 1714 0619 97000000 		.4byte	0x97
+ 1715 061d 01       		.uleb128 0x1
+ 1716 061e 54       		.byte	0x54
+ 1717 061f 0C       		.uleb128 0xc
+ 1718 0620 6400     		.ascii	"d\000"
+ 1719 0622 01       		.byte	0x1
+ 1720 0623 D6       		.byte	0xd6
+ 1721 0624 B9000000 		.4byte	0xb9
+ 1722 0628 6B010000 		.4byte	.LLST11
+ 1723 062c 0D       		.uleb128 0xd
+ 1724 062d D2000000 		.4byte	.LVL92
+ 1725 0631 9B080000 		.4byte	0x89b
+ 1726 0635 0E       		.uleb128 0xe
+ 1727 0636 F8000000 		.4byte	.LVL97
+ 1728 063a C7080000 		.4byte	0x8c7
+ 1729 063e 5F060000 		.4byte	0x65f
+ 1730 0642 0F       		.uleb128 0xf
+ 1731 0643 01       		.uleb128 0x1
+ 1732 0644 50       		.byte	0x50
+ 1733 0645 03       		.uleb128 0x3
+ 1734 0646 91       		.byte	0x91
+ 1735 0647 807F     		.sleb128 -128
+ 1736 0649 0F       		.uleb128 0xf
+ 1737 064a 01       		.uleb128 0x1
+ 1738 064b 51       		.byte	0x51
+ 1739 064c 02       		.uleb128 0x2
+ 1740 064d 08       		.byte	0x8
+ 1741 064e 50       		.byte	0x50
+ 1742 064f 0F       		.uleb128 0xf
+ 1743 0650 01       		.uleb128 0x1
+ 1744 0651 52       		.byte	0x52
+ 1745 0652 05       		.uleb128 0x5
+ 1746 0653 03       		.byte	0x3
+ARM GAS  C:\Users\KhSof\AppData\Local\Temp\ccNilIUG.s 			page 37
+
+
+ 1747 0654 B0020000 		.4byte	.LC16
+ 1748 0658 0F       		.uleb128 0xf
+ 1749 0659 01       		.uleb128 0x1
+ 1750 065a 53       		.byte	0x53
+ 1751 065b 02       		.uleb128 0x2
+ 1752 065c 74       		.byte	0x74
+ 1753 065d 00       		.sleb128 0
+ 1754 065e 00       		.byte	0
+ 1755 065f 10       		.uleb128 0x10
+ 1756 0660 FE000000 		.4byte	.LVL98
+ 1757 0664 A6080000 		.4byte	0x8a6
+ 1758 0668 0F       		.uleb128 0xf
+ 1759 0669 01       		.uleb128 0x1
+ 1760 066a 50       		.byte	0x50
+ 1761 066b 03       		.uleb128 0x3
+ 1762 066c 91       		.byte	0x91
+ 1763 066d 807F     		.sleb128 -128
+ 1764 066f 00       		.byte	0
+ 1765 0670 00       		.byte	0
+ 1766 0671 0D       		.uleb128 0xd
+ 1767 0672 0A000000 		.4byte	.LVL66
+ 1768 0676 E8080000 		.4byte	0x8e8
+ 1769 067a 0D       		.uleb128 0xd
+ 1770 067b 0E000000 		.4byte	.LVL67
+ 1771 067f F3080000 		.4byte	0x8f3
+ 1772 0683 0D       		.uleb128 0xd
+ 1773 0684 12000000 		.4byte	.LVL68
+ 1774 0688 FE080000 		.4byte	0x8fe
+ 1775 068c 0D       		.uleb128 0xd
+ 1776 068d 16000000 		.4byte	.LVL69
+ 1777 0691 09090000 		.4byte	0x909
+ 1778 0695 0E       		.uleb128 0xe
+ 1779 0696 1C000000 		.4byte	.LVL70
+ 1780 069a 14090000 		.4byte	0x914
+ 1781 069e AC060000 		.4byte	0x6ac
+ 1782 06a2 0F       		.uleb128 0xf
+ 1783 06a3 01       		.uleb128 0x1
+ 1784 06a4 50       		.byte	0x50
+ 1785 06a5 05       		.uleb128 0x5
+ 1786 06a6 03       		.byte	0x3
+ 1787 06a7 00000000 		.4byte	ISR_UART_Handler
+ 1788 06ab 00       		.byte	0
+ 1789 06ac 0E       		.uleb128 0xe
+ 1790 06ad 22000000 		.4byte	.LVL71
+ 1791 06b1 1F090000 		.4byte	0x91f
+ 1792 06b5 C3060000 		.4byte	0x6c3
+ 1793 06b9 0F       		.uleb128 0xf
+ 1794 06ba 01       		.uleb128 0x1
+ 1795 06bb 50       		.byte	0x50
+ 1796 06bc 05       		.uleb128 0x5
+ 1797 06bd 03       		.byte	0x3
+ 1798 06be 00000000 		.4byte	ISR_Timer_Handler
+ 1799 06c2 00       		.byte	0
+ 1800 06c3 0D       		.uleb128 0xd
+ 1801 06c4 26000000 		.4byte	.LVL72
+ 1802 06c8 D0010000 		.4byte	0x1d0
+ 1803 06cc 0D       		.uleb128 0xd
+ARM GAS  C:\Users\KhSof\AppData\Local\Temp\ccNilIUG.s 			page 38
+
+
+ 1804 06cd 2A000000 		.4byte	.LVL73
+ 1805 06d1 A7020000 		.4byte	0x2a7
+ 1806 06d5 0E       		.uleb128 0xe
+ 1807 06d6 30000000 		.4byte	.LVL74
+ 1808 06da A6080000 		.4byte	0x8a6
+ 1809 06de EC060000 		.4byte	0x6ec
+ 1810 06e2 0F       		.uleb128 0xf
+ 1811 06e3 01       		.uleb128 0x1
+ 1812 06e4 50       		.byte	0x50
+ 1813 06e5 05       		.uleb128 0x5
+ 1814 06e6 03       		.byte	0x3
+ 1815 06e7 04020000 		.4byte	.LC13
+ 1816 06eb 00       		.byte	0
+ 1817 06ec 0E       		.uleb128 0xe
+ 1818 06ed 36000000 		.4byte	.LVL75
+ 1819 06f1 A6080000 		.4byte	0x8a6
+ 1820 06f5 03070000 		.4byte	0x703
+ 1821 06f9 0F       		.uleb128 0xf
+ 1822 06fa 01       		.uleb128 0x1
+ 1823 06fb 50       		.byte	0x50
+ 1824 06fc 05       		.uleb128 0x5
+ 1825 06fd 03       		.byte	0x3
+ 1826 06fe 3C020000 		.4byte	.LC14
+ 1827 0702 00       		.byte	0
+ 1828 0703 0E       		.uleb128 0xe
+ 1829 0704 A8000000 		.4byte	.LVL90
+ 1830 0708 2A090000 		.4byte	0x92a
+ 1831 070c 26070000 		.4byte	0x726
+ 1832 0710 0F       		.uleb128 0xf
+ 1833 0711 01       		.uleb128 0x1
+ 1834 0712 50       		.byte	0x50
+ 1835 0713 02       		.uleb128 0x2
+ 1836 0714 91       		.byte	0x91
+ 1837 0715 50       		.sleb128 -48
+ 1838 0716 0F       		.uleb128 0xf
+ 1839 0717 01       		.uleb128 0x1
+ 1840 0718 51       		.byte	0x51
+ 1841 0719 05       		.uleb128 0x5
+ 1842 071a 03       		.byte	0x3
+ 1843 071b 00000000 		.4byte	rxBuffer
+ 1844 071f 0F       		.uleb128 0xf
+ 1845 0720 01       		.uleb128 0x1
+ 1846 0721 52       		.byte	0x52
+ 1847 0722 02       		.uleb128 0x2
+ 1848 0723 08       		.byte	0x8
+ 1849 0724 20       		.byte	0x20
+ 1850 0725 00       		.byte	0
+ 1851 0726 10       		.uleb128 0x10
+ 1852 0727 B6000000 		.4byte	.LVL91
+ 1853 072b CC020000 		.4byte	0x2cc
+ 1854 072f 0F       		.uleb128 0xf
+ 1855 0730 01       		.uleb128 0x1
+ 1856 0731 50       		.byte	0x50
+ 1857 0732 02       		.uleb128 0x2
+ 1858 0733 91       		.byte	0x91
+ 1859 0734 50       		.sleb128 -48
+ 1860 0735 00       		.byte	0
+ARM GAS  C:\Users\KhSof\AppData\Local\Temp\ccNilIUG.s 			page 39
+
+
+ 1861 0736 00       		.byte	0
+ 1862 0737 15       		.uleb128 0x15
+ 1863 0738 C7000000 		.4byte	0xc7
+ 1864 073c 47070000 		.4byte	0x747
+ 1865 0740 16       		.uleb128 0x16
+ 1866 0741 D5000000 		.4byte	0xd5
+ 1867 0745 1F       		.byte	0x1f
+ 1868 0746 00       		.byte	0
+ 1869 0747 15       		.uleb128 0x15
+ 1870 0748 C7000000 		.4byte	0xc7
+ 1871 074c 57070000 		.4byte	0x757
+ 1872 0750 16       		.uleb128 0x16
+ 1873 0751 D5000000 		.4byte	0xd5
+ 1874 0755 4F       		.byte	0x4f
+ 1875 0756 00       		.byte	0
+ 1876 0757 18       		.uleb128 0x18
+ 1877 0758 79030000 		.4byte	.LASF36
+ 1878 075c 05       		.byte	0x5
+ 1879 075d 1207     		.2byte	0x712
+ 1880 075f 63070000 		.4byte	0x763
+ 1881 0763 08       		.uleb128 0x8
+ 1882 0764 A2000000 		.4byte	0xa2
+ 1883 0768 15       		.uleb128 0x15
+ 1884 0769 78070000 		.4byte	0x778
+ 1885 076d 78070000 		.4byte	0x778
+ 1886 0771 16       		.uleb128 0x16
+ 1887 0772 D5000000 		.4byte	0xd5
+ 1888 0776 1F       		.byte	0x1f
+ 1889 0777 00       		.byte	0
+ 1890 0778 08       		.uleb128 0x8
+ 1891 0779 C7000000 		.4byte	0xc7
+ 1892 077d 19       		.uleb128 0x19
+ 1893 077e 21000000 		.4byte	.LASF37
+ 1894 0782 01       		.byte	0x1
+ 1895 0783 16       		.byte	0x16
+ 1896 0784 8E070000 		.4byte	0x78e
+ 1897 0788 05       		.uleb128 0x5
+ 1898 0789 03       		.byte	0x3
+ 1899 078a 00000000 		.4byte	rxBuffer
+ 1900 078e 08       		.uleb128 0x8
+ 1901 078f 68070000 		.4byte	0x768
+ 1902 0793 19       		.uleb128 0x19
+ 1903 0794 9A010000 		.4byte	.LASF38
+ 1904 0798 01       		.byte	0x1
+ 1905 0799 17       		.byte	0x17
+ 1906 079a ED000000 		.4byte	0xed
+ 1907 079e 05       		.uleb128 0x5
+ 1908 079f 03       		.byte	0x3
+ 1909 07a0 00000000 		.4byte	rxIndex
+ 1910 07a4 19       		.uleb128 0x19
+ 1911 07a5 BB020000 		.4byte	.LASF39
+ 1912 07a9 01       		.byte	0x1
+ 1913 07aa 18       		.byte	0x18
+ 1914 07ab BC070000 		.4byte	0x7bc
+ 1915 07af 05       		.uleb128 0x5
+ 1916 07b0 03       		.byte	0x3
+ 1917 07b1 00000000 		.4byte	cmdReady
+ARM GAS  C:\Users\KhSof\AppData\Local\Temp\ccNilIUG.s 			page 40
+
+
+ 1918 07b5 02       		.uleb128 0x2
+ 1919 07b6 01       		.byte	0x1
+ 1920 07b7 02       		.byte	0x2
+ 1921 07b8 7D020000 		.4byte	.LASF40
+ 1922 07bc 08       		.uleb128 0x8
+ 1923 07bd B5070000 		.4byte	0x7b5
+ 1924 07c1 19       		.uleb128 0x19
+ 1925 07c2 DB010000 		.4byte	.LASF41
+ 1926 07c6 01       		.byte	0x1
+ 1927 07c7 1A       		.byte	0x1a
+ 1928 07c8 BC070000 		.4byte	0x7bc
+ 1929 07cc 05       		.uleb128 0x5
+ 1930 07cd 03       		.byte	0x3
+ 1931 07ce 00000000 		.4byte	isMoving
+ 1932 07d2 19       		.uleb128 0x19
+ 1933 07d3 8F010000 		.4byte	.LASF42
+ 1934 07d7 01       		.byte	0x1
+ 1935 07d8 1B       		.byte	0x1b
+ 1936 07d9 F2000000 		.4byte	0xf2
+ 1937 07dd 05       		.uleb128 0x5
+ 1938 07de 03       		.byte	0x3
+ 1939 07df 00000000 		.4byte	stallTicks
+ 1940 07e3 19       		.uleb128 0x19
+ 1941 07e4 2E020000 		.4byte	.LASF43
+ 1942 07e8 01       		.byte	0x1
+ 1943 07e9 1C       		.byte	0x1c
+ 1944 07ea F2000000 		.4byte	0xf2
+ 1945 07ee 05       		.uleb128 0x5
+ 1946 07ef 03       		.byte	0x3
+ 1947 07f0 00000000 		.4byte	prevPulses
+ 1948 07f4 19       		.uleb128 0x19
+ 1949 07f5 18030000 		.4byte	.LASF44
+ 1950 07f9 01       		.byte	0x1
+ 1951 07fa 1D       		.byte	0x1d
+ 1952 07fb BC070000 		.4byte	0x7bc
+ 1953 07ff 05       		.uleb128 0x5
+ 1954 0800 03       		.byte	0x3
+ 1955 0801 00000000 		.4byte	diagPrintFlag
+ 1956 0805 19       		.uleb128 0x19
+ 1957 0806 6A020000 		.4byte	.LASF45
+ 1958 080a 01       		.byte	0x1
+ 1959 080b 1E       		.byte	0x1e
+ 1960 080c ED000000 		.4byte	0xed
+ 1961 0810 05       		.uleb128 0x5
+ 1962 0811 03       		.byte	0x3
+ 1963 0812 00000000 		.4byte	diagDivider
+ 1964 0816 19       		.uleb128 0x19
+ 1965 0817 4B000000 		.4byte	.LASF46
+ 1966 081b 01       		.byte	0x1
+ 1967 081c 20       		.byte	0x20
+ 1968 081d B9000000 		.4byte	0xb9
+ 1969 0821 05       		.uleb128 0x5
+ 1970 0822 03       		.byte	0x3
+ 1971 0823 00000000 		.4byte	targetDistanceCm
+ 1972 0827 19       		.uleb128 0x19
+ 1973 0828 ED010000 		.4byte	.LASF47
+ 1974 082c 01       		.byte	0x1
+ARM GAS  C:\Users\KhSof\AppData\Local\Temp\ccNilIUG.s 			page 41
+
+
+ 1975 082d 21       		.byte	0x21
+ 1976 082e 97000000 		.4byte	0x97
+ 1977 0832 05       		.uleb128 0x5
+ 1978 0833 03       		.byte	0x3
+ 1979 0834 00000000 		.4byte	targetPulses
+ 1980 0838 1A       		.uleb128 0x1a
+ 1981 0839 6F000000 		.4byte	.LASF48
+ 1982 083d 6F000000 		.4byte	.LASF48
+ 1983 0841 06       		.byte	0x6
+ 1984 0842 71       		.byte	0x71
+ 1985 0843 1A       		.uleb128 0x1a
+ 1986 0844 34000000 		.4byte	.LASF49
+ 1987 0848 34000000 		.4byte	.LASF49
+ 1988 084c 06       		.byte	0x6
+ 1989 084d 70       		.byte	0x70
+ 1990 084e 1A       		.uleb128 0x1a
+ 1991 084f D2020000 		.4byte	.LASF50
+ 1992 0853 D2020000 		.4byte	.LASF50
+ 1993 0857 07       		.byte	0x7
+ 1994 0858 26       		.byte	0x26
+ 1995 0859 1A       		.uleb128 0x1a
+ 1996 085a A0000000 		.4byte	.LASF51
+ 1997 085e A0000000 		.4byte	.LASF51
+ 1998 0862 08       		.byte	0x8
+ 1999 0863 26       		.byte	0x26
+ 2000 0864 1A       		.uleb128 0x1a
+ 2001 0865 30030000 		.4byte	.LASF52
+ 2002 0869 30030000 		.4byte	.LASF52
+ 2003 086d 09       		.byte	0x9
+ 2004 086e 26       		.byte	0x26
+ 2005 086f 1A       		.uleb128 0x1a
+ 2006 0870 02010000 		.4byte	.LASF53
+ 2007 0874 02010000 		.4byte	.LASF53
+ 2008 0878 0A       		.byte	0xa
+ 2009 0879 26       		.byte	0x26
+ 2010 087a 1A       		.uleb128 0x1a
+ 2011 087b 51010000 		.4byte	.LASF54
+ 2012 087f 51010000 		.4byte	.LASF54
+ 2013 0883 0B       		.byte	0xb
+ 2014 0884 C7       		.byte	0xc7
+ 2015 0885 1A       		.uleb128 0x1a
+ 2016 0886 D6000000 		.4byte	.LASF55
+ 2017 088a D6000000 		.4byte	.LASF55
+ 2018 088e 0B       		.byte	0xb
+ 2019 088f CA       		.byte	0xca
+ 2020 0890 1A       		.uleb128 0x1a
+ 2021 0891 08000000 		.4byte	.LASF56
+ 2022 0895 08000000 		.4byte	.LASF56
+ 2023 0899 0C       		.byte	0xc
+ 2024 089a 5E       		.byte	0x5e
+ 2025 089b 1A       		.uleb128 0x1a
+ 2026 089c C2000000 		.4byte	.LASF57
+ 2027 08a0 C2000000 		.4byte	.LASF57
+ 2028 08a4 0D       		.byte	0xd
+ 2029 08a5 5D       		.byte	0x5d
+ 2030 08a6 1A       		.uleb128 0x1a
+ 2031 08a7 7C000000 		.4byte	.LASF58
+ARM GAS  C:\Users\KhSof\AppData\Local\Temp\ccNilIUG.s 			page 42
+
+
+ 2032 08ab 7C000000 		.4byte	.LASF58
+ 2033 08af 06       		.byte	0x6
+ 2034 08b0 8B       		.byte	0x8b
+ 2035 08b1 1A       		.uleb128 0x1a
+ 2036 08b2 FF010000 		.4byte	.LASF59
+ 2037 08b6 FF010000 		.4byte	.LASF59
+ 2038 08ba 0D       		.byte	0xd
+ 2039 08bb 5A       		.byte	0x5a
+ 2040 08bc 1A       		.uleb128 0x1a
+ 2041 08bd C4020000 		.4byte	.LASF60
+ 2042 08c1 C4020000 		.4byte	.LASF60
+ 2043 08c5 0E       		.byte	0xe
+ 2044 08c6 9A       		.byte	0x9a
+ 2045 08c7 1A       		.uleb128 0x1a
+ 2046 08c8 72010000 		.4byte	.LASF61
+ 2047 08cc 72010000 		.4byte	.LASF61
+ 2048 08d0 0F       		.byte	0xf
+ 2049 08d1 FD       		.byte	0xfd
+ 2050 08d2 1A       		.uleb128 0x1a
+ 2051 08d3 67000000 		.4byte	.LASF62
+ 2052 08d7 67000000 		.4byte	.LASF62
+ 2053 08db 10       		.byte	0x10
+ 2054 08dc 23       		.byte	0x23
+ 2055 08dd 1A       		.uleb128 0x1a
+ 2056 08de 3E030000 		.4byte	.LASF63
+ 2057 08e2 3E030000 		.4byte	.LASF63
+ 2058 08e6 10       		.byte	0x10
+ 2059 08e7 1C       		.byte	0x1c
+ 2060 08e8 1A       		.uleb128 0x1a
+ 2061 08e9 57020000 		.4byte	.LASF64
+ 2062 08ed 57020000 		.4byte	.LASF64
+ 2063 08f1 06       		.byte	0x6
+ 2064 08f2 54       		.byte	0x54
+ 2065 08f3 1A       		.uleb128 0x1a
+ 2066 08f4 45030000 		.4byte	.LASF65
+ 2067 08f8 45030000 		.4byte	.LASF65
+ 2068 08fc 0B       		.byte	0xb
+ 2069 08fd 92       		.byte	0x92
+ 2070 08fe 1A       		.uleb128 0x1a
+ 2071 08ff 43010000 		.4byte	.LASF66
+ 2072 0903 43010000 		.4byte	.LASF66
+ 2073 0907 0D       		.byte	0xd
+ 2074 0908 4F       		.byte	0x4f
+ 2075 0909 1A       		.uleb128 0x1a
+ 2076 090a ED000000 		.4byte	.LASF67
+ 2077 090e ED000000 		.4byte	.LASF67
+ 2078 0912 0C       		.byte	0xc
+ 2079 0913 5A       		.byte	0x5a
+ 2080 0914 1A       		.uleb128 0x1a
+ 2081 0915 46020000 		.4byte	.LASF68
+ 2082 0919 46020000 		.4byte	.LASF68
+ 2083 091d 11       		.byte	0x11
+ 2084 091e 18       		.byte	0x18
+ 2085 091f 1A       		.uleb128 0x1a
+ 2086 0920 27010000 		.4byte	.LASF69
+ 2087 0924 27010000 		.4byte	.LASF69
+ 2088 0928 12       		.byte	0x12
+ARM GAS  C:\Users\KhSof\AppData\Local\Temp\ccNilIUG.s 			page 43
+
+
+ 2089 0929 18       		.byte	0x18
+ 2090 092a 1A       		.uleb128 0x1a
+ 2091 092b 00000000 		.4byte	.LASF70
+ 2092 092f 00000000 		.4byte	.LASF70
+ 2093 0933 10       		.byte	0x10
+ 2094 0934 24       		.byte	0x24
+ 2095 0935 00       		.byte	0
+ 2096              		.section	.debug_abbrev,"",%progbits
+ 2097              	.Ldebug_abbrev0:
+ 2098 0000 01       		.uleb128 0x1
+ 2099 0001 11       		.uleb128 0x11
+ 2100 0002 01       		.byte	0x1
+ 2101 0003 25       		.uleb128 0x25
+ 2102 0004 0E       		.uleb128 0xe
+ 2103 0005 13       		.uleb128 0x13
+ 2104 0006 0B       		.uleb128 0xb
+ 2105 0007 03       		.uleb128 0x3
+ 2106 0008 0E       		.uleb128 0xe
+ 2107 0009 1B       		.uleb128 0x1b
+ 2108 000a 0E       		.uleb128 0xe
+ 2109 000b 55       		.uleb128 0x55
+ 2110 000c 17       		.uleb128 0x17
+ 2111 000d 11       		.uleb128 0x11
+ 2112 000e 01       		.uleb128 0x1
+ 2113 000f 10       		.uleb128 0x10
+ 2114 0010 17       		.uleb128 0x17
+ 2115 0011 00       		.byte	0
+ 2116 0012 00       		.byte	0
+ 2117 0013 02       		.uleb128 0x2
+ 2118 0014 24       		.uleb128 0x24
+ 2119 0015 00       		.byte	0
+ 2120 0016 0B       		.uleb128 0xb
+ 2121 0017 0B       		.uleb128 0xb
+ 2122 0018 3E       		.uleb128 0x3e
+ 2123 0019 0B       		.uleb128 0xb
+ 2124 001a 03       		.uleb128 0x3
+ 2125 001b 0E       		.uleb128 0xe
+ 2126 001c 00       		.byte	0
+ 2127 001d 00       		.byte	0
+ 2128 001e 03       		.uleb128 0x3
+ 2129 001f 16       		.uleb128 0x16
+ 2130 0020 00       		.byte	0
+ 2131 0021 03       		.uleb128 0x3
+ 2132 0022 0E       		.uleb128 0xe
+ 2133 0023 3A       		.uleb128 0x3a
+ 2134 0024 0B       		.uleb128 0xb
+ 2135 0025 3B       		.uleb128 0x3b
+ 2136 0026 0B       		.uleb128 0xb
+ 2137 0027 49       		.uleb128 0x49
+ 2138 0028 13       		.uleb128 0x13
+ 2139 0029 00       		.byte	0
+ 2140 002a 00       		.byte	0
+ 2141 002b 04       		.uleb128 0x4
+ 2142 002c 24       		.uleb128 0x24
+ 2143 002d 00       		.byte	0
+ 2144 002e 0B       		.uleb128 0xb
+ 2145 002f 0B       		.uleb128 0xb
+ARM GAS  C:\Users\KhSof\AppData\Local\Temp\ccNilIUG.s 			page 44
+
+
+ 2146 0030 3E       		.uleb128 0x3e
+ 2147 0031 0B       		.uleb128 0xb
+ 2148 0032 03       		.uleb128 0x3
+ 2149 0033 08       		.uleb128 0x8
+ 2150 0034 00       		.byte	0
+ 2151 0035 00       		.byte	0
+ 2152 0036 05       		.uleb128 0x5
+ 2153 0037 16       		.uleb128 0x16
+ 2154 0038 00       		.byte	0
+ 2155 0039 03       		.uleb128 0x3
+ 2156 003a 0E       		.uleb128 0xe
+ 2157 003b 3A       		.uleb128 0x3a
+ 2158 003c 0B       		.uleb128 0xb
+ 2159 003d 3B       		.uleb128 0x3b
+ 2160 003e 05       		.uleb128 0x5
+ 2161 003f 49       		.uleb128 0x49
+ 2162 0040 13       		.uleb128 0x13
+ 2163 0041 00       		.byte	0
+ 2164 0042 00       		.byte	0
+ 2165 0043 06       		.uleb128 0x6
+ 2166 0044 0F       		.uleb128 0xf
+ 2167 0045 00       		.byte	0
+ 2168 0046 0B       		.uleb128 0xb
+ 2169 0047 0B       		.uleb128 0xb
+ 2170 0048 49       		.uleb128 0x49
+ 2171 0049 13       		.uleb128 0x13
+ 2172 004a 00       		.byte	0
+ 2173 004b 00       		.byte	0
+ 2174 004c 07       		.uleb128 0x7
+ 2175 004d 26       		.uleb128 0x26
+ 2176 004e 00       		.byte	0
+ 2177 004f 49       		.uleb128 0x49
+ 2178 0050 13       		.uleb128 0x13
+ 2179 0051 00       		.byte	0
+ 2180 0052 00       		.byte	0
+ 2181 0053 08       		.uleb128 0x8
+ 2182 0054 35       		.uleb128 0x35
+ 2183 0055 00       		.byte	0
+ 2184 0056 49       		.uleb128 0x49
+ 2185 0057 13       		.uleb128 0x13
+ 2186 0058 00       		.byte	0
+ 2187 0059 00       		.byte	0
+ 2188 005a 09       		.uleb128 0x9
+ 2189 005b 2E       		.uleb128 0x2e
+ 2190 005c 01       		.byte	0x1
+ 2191 005d 3F       		.uleb128 0x3f
+ 2192 005e 19       		.uleb128 0x19
+ 2193 005f 03       		.uleb128 0x3
+ 2194 0060 0E       		.uleb128 0xe
+ 2195 0061 3A       		.uleb128 0x3a
+ 2196 0062 0B       		.uleb128 0xb
+ 2197 0063 3B       		.uleb128 0x3b
+ 2198 0064 0B       		.uleb128 0xb
+ 2199 0065 27       		.uleb128 0x27
+ 2200 0066 19       		.uleb128 0x19
+ 2201 0067 11       		.uleb128 0x11
+ 2202 0068 01       		.uleb128 0x1
+ARM GAS  C:\Users\KhSof\AppData\Local\Temp\ccNilIUG.s 			page 45
+
+
+ 2203 0069 12       		.uleb128 0x12
+ 2204 006a 06       		.uleb128 0x6
+ 2205 006b 40       		.uleb128 0x40
+ 2206 006c 18       		.uleb128 0x18
+ 2207 006d 9742     		.uleb128 0x2117
+ 2208 006f 19       		.uleb128 0x19
+ 2209 0070 01       		.uleb128 0x1
+ 2210 0071 13       		.uleb128 0x13
+ 2211 0072 00       		.byte	0
+ 2212 0073 00       		.byte	0
+ 2213 0074 0A       		.uleb128 0xa
+ 2214 0075 34       		.uleb128 0x34
+ 2215 0076 00       		.byte	0
+ 2216 0077 03       		.uleb128 0x3
+ 2217 0078 0E       		.uleb128 0xe
+ 2218 0079 3A       		.uleb128 0x3a
+ 2219 007a 0B       		.uleb128 0xb
+ 2220 007b 3B       		.uleb128 0x3b
+ 2221 007c 0B       		.uleb128 0xb
+ 2222 007d 49       		.uleb128 0x49
+ 2223 007e 13       		.uleb128 0x13
+ 2224 007f 02       		.uleb128 0x2
+ 2225 0080 17       		.uleb128 0x17
+ 2226 0081 00       		.byte	0
+ 2227 0082 00       		.byte	0
+ 2228 0083 0B       		.uleb128 0xb
+ 2229 0084 0B       		.uleb128 0xb
+ 2230 0085 01       		.byte	0x1
+ 2231 0086 11       		.uleb128 0x11
+ 2232 0087 01       		.uleb128 0x1
+ 2233 0088 12       		.uleb128 0x12
+ 2234 0089 06       		.uleb128 0x6
+ 2235 008a 01       		.uleb128 0x1
+ 2236 008b 13       		.uleb128 0x13
+ 2237 008c 00       		.byte	0
+ 2238 008d 00       		.byte	0
+ 2239 008e 0C       		.uleb128 0xc
+ 2240 008f 34       		.uleb128 0x34
+ 2241 0090 00       		.byte	0
+ 2242 0091 03       		.uleb128 0x3
+ 2243 0092 08       		.uleb128 0x8
+ 2244 0093 3A       		.uleb128 0x3a
+ 2245 0094 0B       		.uleb128 0xb
+ 2246 0095 3B       		.uleb128 0x3b
+ 2247 0096 0B       		.uleb128 0xb
+ 2248 0097 49       		.uleb128 0x49
+ 2249 0098 13       		.uleb128 0x13
+ 2250 0099 02       		.uleb128 0x2
+ 2251 009a 17       		.uleb128 0x17
+ 2252 009b 00       		.byte	0
+ 2253 009c 00       		.byte	0
+ 2254 009d 0D       		.uleb128 0xd
+ 2255 009e 898201   		.uleb128 0x4109
+ 2256 00a1 00       		.byte	0
+ 2257 00a2 11       		.uleb128 0x11
+ 2258 00a3 01       		.uleb128 0x1
+ 2259 00a4 31       		.uleb128 0x31
+ARM GAS  C:\Users\KhSof\AppData\Local\Temp\ccNilIUG.s 			page 46
+
+
+ 2260 00a5 13       		.uleb128 0x13
+ 2261 00a6 00       		.byte	0
+ 2262 00a7 00       		.byte	0
+ 2263 00a8 0E       		.uleb128 0xe
+ 2264 00a9 898201   		.uleb128 0x4109
+ 2265 00ac 01       		.byte	0x1
+ 2266 00ad 11       		.uleb128 0x11
+ 2267 00ae 01       		.uleb128 0x1
+ 2268 00af 31       		.uleb128 0x31
+ 2269 00b0 13       		.uleb128 0x13
+ 2270 00b1 01       		.uleb128 0x1
+ 2271 00b2 13       		.uleb128 0x13
+ 2272 00b3 00       		.byte	0
+ 2273 00b4 00       		.byte	0
+ 2274 00b5 0F       		.uleb128 0xf
+ 2275 00b6 8A8201   		.uleb128 0x410a
+ 2276 00b9 00       		.byte	0
+ 2277 00ba 02       		.uleb128 0x2
+ 2278 00bb 18       		.uleb128 0x18
+ 2279 00bc 9142     		.uleb128 0x2111
+ 2280 00be 18       		.uleb128 0x18
+ 2281 00bf 00       		.byte	0
+ 2282 00c0 00       		.byte	0
+ 2283 00c1 10       		.uleb128 0x10
+ 2284 00c2 898201   		.uleb128 0x4109
+ 2285 00c5 01       		.byte	0x1
+ 2286 00c6 11       		.uleb128 0x11
+ 2287 00c7 01       		.uleb128 0x1
+ 2288 00c8 31       		.uleb128 0x31
+ 2289 00c9 13       		.uleb128 0x13
+ 2290 00ca 00       		.byte	0
+ 2291 00cb 00       		.byte	0
+ 2292 00cc 11       		.uleb128 0x11
+ 2293 00cd 2E       		.uleb128 0x2e
+ 2294 00ce 01       		.byte	0x1
+ 2295 00cf 3F       		.uleb128 0x3f
+ 2296 00d0 19       		.uleb128 0x19
+ 2297 00d1 03       		.uleb128 0x3
+ 2298 00d2 0E       		.uleb128 0xe
+ 2299 00d3 3A       		.uleb128 0x3a
+ 2300 00d4 0B       		.uleb128 0xb
+ 2301 00d5 3B       		.uleb128 0x3b
+ 2302 00d6 0B       		.uleb128 0xb
+ 2303 00d7 27       		.uleb128 0x27
+ 2304 00d8 19       		.uleb128 0x19
+ 2305 00d9 11       		.uleb128 0x11
+ 2306 00da 01       		.uleb128 0x1
+ 2307 00db 12       		.uleb128 0x12
+ 2308 00dc 06       		.uleb128 0x6
+ 2309 00dd 40       		.uleb128 0x40
+ 2310 00de 18       		.uleb128 0x18
+ 2311 00df 9642     		.uleb128 0x2116
+ 2312 00e1 19       		.uleb128 0x19
+ 2313 00e2 01       		.uleb128 0x1
+ 2314 00e3 13       		.uleb128 0x13
+ 2315 00e4 00       		.byte	0
+ 2316 00e5 00       		.byte	0
+ARM GAS  C:\Users\KhSof\AppData\Local\Temp\ccNilIUG.s 			page 47
+
+
+ 2317 00e6 12       		.uleb128 0x12
+ 2318 00e7 05       		.uleb128 0x5
+ 2319 00e8 00       		.byte	0
+ 2320 00e9 03       		.uleb128 0x3
+ 2321 00ea 08       		.uleb128 0x8
+ 2322 00eb 3A       		.uleb128 0x3a
+ 2323 00ec 0B       		.uleb128 0xb
+ 2324 00ed 3B       		.uleb128 0x3b
+ 2325 00ee 0B       		.uleb128 0xb
+ 2326 00ef 49       		.uleb128 0x49
+ 2327 00f0 13       		.uleb128 0x13
+ 2328 00f1 02       		.uleb128 0x2
+ 2329 00f2 17       		.uleb128 0x17
+ 2330 00f3 00       		.byte	0
+ 2331 00f4 00       		.byte	0
+ 2332 00f5 13       		.uleb128 0x13
+ 2333 00f6 34       		.uleb128 0x34
+ 2334 00f7 00       		.byte	0
+ 2335 00f8 03       		.uleb128 0x3
+ 2336 00f9 08       		.uleb128 0x8
+ 2337 00fa 3A       		.uleb128 0x3a
+ 2338 00fb 0B       		.uleb128 0xb
+ 2339 00fc 3B       		.uleb128 0x3b
+ 2340 00fd 0B       		.uleb128 0xb
+ 2341 00fe 49       		.uleb128 0x49
+ 2342 00ff 13       		.uleb128 0x13
+ 2343 0100 02       		.uleb128 0x2
+ 2344 0101 18       		.uleb128 0x18
+ 2345 0102 00       		.byte	0
+ 2346 0103 00       		.byte	0
+ 2347 0104 14       		.uleb128 0x14
+ 2348 0105 34       		.uleb128 0x34
+ 2349 0106 00       		.byte	0
+ 2350 0107 03       		.uleb128 0x3
+ 2351 0108 0E       		.uleb128 0xe
+ 2352 0109 3A       		.uleb128 0x3a
+ 2353 010a 0B       		.uleb128 0xb
+ 2354 010b 3B       		.uleb128 0x3b
+ 2355 010c 0B       		.uleb128 0xb
+ 2356 010d 49       		.uleb128 0x49
+ 2357 010e 13       		.uleb128 0x13
+ 2358 010f 02       		.uleb128 0x2
+ 2359 0110 18       		.uleb128 0x18
+ 2360 0111 00       		.byte	0
+ 2361 0112 00       		.byte	0
+ 2362 0113 15       		.uleb128 0x15
+ 2363 0114 01       		.uleb128 0x1
+ 2364 0115 01       		.byte	0x1
+ 2365 0116 49       		.uleb128 0x49
+ 2366 0117 13       		.uleb128 0x13
+ 2367 0118 01       		.uleb128 0x1
+ 2368 0119 13       		.uleb128 0x13
+ 2369 011a 00       		.byte	0
+ 2370 011b 00       		.byte	0
+ 2371 011c 16       		.uleb128 0x16
+ 2372 011d 21       		.uleb128 0x21
+ 2373 011e 00       		.byte	0
+ARM GAS  C:\Users\KhSof\AppData\Local\Temp\ccNilIUG.s 			page 48
+
+
+ 2374 011f 49       		.uleb128 0x49
+ 2375 0120 13       		.uleb128 0x13
+ 2376 0121 2F       		.uleb128 0x2f
+ 2377 0122 0B       		.uleb128 0xb
+ 2378 0123 00       		.byte	0
+ 2379 0124 00       		.byte	0
+ 2380 0125 17       		.uleb128 0x17
+ 2381 0126 2E       		.uleb128 0x2e
+ 2382 0127 01       		.byte	0x1
+ 2383 0128 3F       		.uleb128 0x3f
+ 2384 0129 19       		.uleb128 0x19
+ 2385 012a 03       		.uleb128 0x3
+ 2386 012b 0E       		.uleb128 0xe
+ 2387 012c 3A       		.uleb128 0x3a
+ 2388 012d 0B       		.uleb128 0xb
+ 2389 012e 3B       		.uleb128 0x3b
+ 2390 012f 0B       		.uleb128 0xb
+ 2391 0130 27       		.uleb128 0x27
+ 2392 0131 19       		.uleb128 0x19
+ 2393 0132 49       		.uleb128 0x49
+ 2394 0133 13       		.uleb128 0x13
+ 2395 0134 8701     		.uleb128 0x87
+ 2396 0136 19       		.uleb128 0x19
+ 2397 0137 11       		.uleb128 0x11
+ 2398 0138 01       		.uleb128 0x1
+ 2399 0139 12       		.uleb128 0x12
+ 2400 013a 06       		.uleb128 0x6
+ 2401 013b 40       		.uleb128 0x40
+ 2402 013c 18       		.uleb128 0x18
+ 2403 013d 9642     		.uleb128 0x2116
+ 2404 013f 19       		.uleb128 0x19
+ 2405 0140 01       		.uleb128 0x1
+ 2406 0141 13       		.uleb128 0x13
+ 2407 0142 00       		.byte	0
+ 2408 0143 00       		.byte	0
+ 2409 0144 18       		.uleb128 0x18
+ 2410 0145 34       		.uleb128 0x34
+ 2411 0146 00       		.byte	0
+ 2412 0147 03       		.uleb128 0x3
+ 2413 0148 0E       		.uleb128 0xe
+ 2414 0149 3A       		.uleb128 0x3a
+ 2415 014a 0B       		.uleb128 0xb
+ 2416 014b 3B       		.uleb128 0x3b
+ 2417 014c 05       		.uleb128 0x5
+ 2418 014d 49       		.uleb128 0x49
+ 2419 014e 13       		.uleb128 0x13
+ 2420 014f 3F       		.uleb128 0x3f
+ 2421 0150 19       		.uleb128 0x19
+ 2422 0151 3C       		.uleb128 0x3c
+ 2423 0152 19       		.uleb128 0x19
+ 2424 0153 00       		.byte	0
+ 2425 0154 00       		.byte	0
+ 2426 0155 19       		.uleb128 0x19
+ 2427 0156 34       		.uleb128 0x34
+ 2428 0157 00       		.byte	0
+ 2429 0158 03       		.uleb128 0x3
+ 2430 0159 0E       		.uleb128 0xe
+ARM GAS  C:\Users\KhSof\AppData\Local\Temp\ccNilIUG.s 			page 49
+
+
+ 2431 015a 3A       		.uleb128 0x3a
+ 2432 015b 0B       		.uleb128 0xb
+ 2433 015c 3B       		.uleb128 0x3b
+ 2434 015d 0B       		.uleb128 0xb
+ 2435 015e 49       		.uleb128 0x49
+ 2436 015f 13       		.uleb128 0x13
+ 2437 0160 3F       		.uleb128 0x3f
+ 2438 0161 19       		.uleb128 0x19
+ 2439 0162 02       		.uleb128 0x2
+ 2440 0163 18       		.uleb128 0x18
+ 2441 0164 00       		.byte	0
+ 2442 0165 00       		.byte	0
+ 2443 0166 1A       		.uleb128 0x1a
+ 2444 0167 2E       		.uleb128 0x2e
+ 2445 0168 00       		.byte	0
+ 2446 0169 3F       		.uleb128 0x3f
+ 2447 016a 19       		.uleb128 0x19
+ 2448 016b 3C       		.uleb128 0x3c
+ 2449 016c 19       		.uleb128 0x19
+ 2450 016d 6E       		.uleb128 0x6e
+ 2451 016e 0E       		.uleb128 0xe
+ 2452 016f 03       		.uleb128 0x3
+ 2453 0170 0E       		.uleb128 0xe
+ 2454 0171 3A       		.uleb128 0x3a
+ 2455 0172 0B       		.uleb128 0xb
+ 2456 0173 3B       		.uleb128 0x3b
+ 2457 0174 0B       		.uleb128 0xb
+ 2458 0175 00       		.byte	0
+ 2459 0176 00       		.byte	0
+ 2460 0177 00       		.byte	0
+ 2461              		.section	.debug_loc,"",%progbits
+ 2462              	.Ldebug_loc0:
+ 2463              	.LLST0:
+ 2464 0000 06000000 		.4byte	.LVL0
+ 2465 0004 0F000000 		.4byte	.LVL1-1
+ 2466 0008 0100     		.2byte	0x1
+ 2467 000a 50       		.byte	0x50
+ 2468 000b 00000000 		.4byte	0
+ 2469 000f 00000000 		.4byte	0
+ 2470              	.LLST1:
+ 2471 0013 10000000 		.4byte	.LVL1
+ 2472 0017 2C000000 		.4byte	.LVL2
+ 2473 001b 0100     		.2byte	0x1
+ 2474 001d 50       		.byte	0x50
+ 2475 001e 36000000 		.4byte	.LVL3
+ 2476 0022 58000000 		.4byte	.LVL4
+ 2477 0026 0100     		.2byte	0x1
+ 2478 0028 50       		.byte	0x50
+ 2479 0029 00000000 		.4byte	0
+ 2480 002d 00000000 		.4byte	0
+ 2481              	.LLST2:
+ 2482 0031 0C000000 		.4byte	.LVL19
+ 2483 0035 37000000 		.4byte	.LVL20-1
+ 2484 0039 0100     		.2byte	0x1
+ 2485 003b 50       		.byte	0x50
+ 2486 003c 40000000 		.4byte	.LVL22
+ 2487 0040 4E000000 		.4byte	.LVL23
+ARM GAS  C:\Users\KhSof\AppData\Local\Temp\ccNilIUG.s 			page 50
+
+
+ 2488 0044 0100     		.2byte	0x1
+ 2489 0046 50       		.byte	0x50
+ 2490 0047 00000000 		.4byte	0
+ 2491 004b 00000000 		.4byte	0
+ 2492              	.LLST3:
+ 2493 004f 00000000 		.4byte	.LVL25
+ 2494 0053 0D000000 		.4byte	.LVL26-1
+ 2495 0057 0100     		.2byte	0x1
+ 2496 0059 50       		.byte	0x50
+ 2497 005a 0D000000 		.4byte	.LVL26-1
+ 2498 005e 26000000 		.4byte	.LVL28
+ 2499 0062 0100     		.2byte	0x1
+ 2500 0064 54       		.byte	0x54
+ 2501 0065 26000000 		.4byte	.LVL28
+ 2502 0069 56000000 		.4byte	.LVL35
+ 2503 006d 0300     		.2byte	0x3
+ 2504 006f 74       		.byte	0x74
+ 2505 0070 7D       		.sleb128 -3
+ 2506 0071 9F       		.byte	0x9f
+ 2507 0072 56000000 		.4byte	.LVL35
+ 2508 0076 A2000000 		.4byte	.LVL44
+ 2509 007a 0400     		.2byte	0x4
+ 2510 007c F3       		.byte	0xf3
+ 2511 007d 01       		.uleb128 0x1
+ 2512 007e 50       		.byte	0x50
+ 2513 007f 9F       		.byte	0x9f
+ 2514 0080 A2000000 		.4byte	.LVL44
+ 2515 0084 EC000000 		.4byte	.LVL54
+ 2516 0088 0100     		.2byte	0x1
+ 2517 008a 54       		.byte	0x54
+ 2518 008b EC000000 		.4byte	.LVL54
+ 2519 008f 2E010000 		.4byte	.LVL64
+ 2520 0093 0400     		.2byte	0x4
+ 2521 0095 F3       		.byte	0xf3
+ 2522 0096 01       		.uleb128 0x1
+ 2523 0097 50       		.byte	0x50
+ 2524 0098 9F       		.byte	0x9f
+ 2525 0099 2E010000 		.4byte	.LVL64
+ 2526 009d 34010000 		.4byte	.LVL65
+ 2527 00a1 0100     		.2byte	0x1
+ 2528 00a3 54       		.byte	0x54
+ 2529 00a4 34010000 		.4byte	.LVL65
+ 2530 00a8 78010000 		.4byte	.LFE69
+ 2531 00ac 0400     		.2byte	0x4
+ 2532 00ae F3       		.byte	0xf3
+ 2533 00af 01       		.uleb128 0x1
+ 2534 00b0 50       		.byte	0x50
+ 2535 00b1 9F       		.byte	0x9f
+ 2536 00b2 00000000 		.4byte	0
+ 2537 00b6 00000000 		.4byte	0
+ 2538              	.LLST4:
+ 2539 00ba 30000000 		.4byte	.LVL30
+ 2540 00be 3B000000 		.4byte	.LVL31-1
+ 2541 00c2 0100     		.2byte	0x1
+ 2542 00c4 50       		.byte	0x50
+ 2543 00c5 3B000000 		.4byte	.LVL31-1
+ 2544 00c9 A2000000 		.4byte	.LVL44
+ARM GAS  C:\Users\KhSof\AppData\Local\Temp\ccNilIUG.s 			page 51
+
+
+ 2545 00cd 0100     		.2byte	0x1
+ 2546 00cf 55       		.byte	0x55
+ 2547 00d0 00000000 		.4byte	0
+ 2548 00d4 00000000 		.4byte	0
+ 2549              	.LLST5:
+ 2550 00d8 EC000000 		.4byte	.LVL54
+ 2551 00dc 2E010000 		.4byte	.LVL64
+ 2552 00e0 0100     		.2byte	0x1
+ 2553 00e2 54       		.byte	0x54
+ 2554 00e3 00000000 		.4byte	0
+ 2555 00e7 00000000 		.4byte	0
+ 2556              	.LLST6:
+ 2557 00eb FA000000 		.4byte	.LVL57
+ 2558 00ef FE000000 		.4byte	.LVL58
+ 2559 00f3 0100     		.2byte	0x1
+ 2560 00f5 50       		.byte	0x50
+ 2561 00f6 FE000000 		.4byte	.LVL58
+ 2562 00fa 2E010000 		.4byte	.LVL64
+ 2563 00fe 0100     		.2byte	0x1
+ 2564 0100 55       		.byte	0x55
+ 2565 0101 00000000 		.4byte	0
+ 2566 0105 00000000 		.4byte	0
+ 2567              	.LLST7:
+ 2568 0109 02010000 		.4byte	.LVL59
+ 2569 010d 0B010000 		.4byte	.LVL60-1
+ 2570 0111 0100     		.2byte	0x1
+ 2571 0113 50       		.byte	0x50
+ 2572 0114 00000000 		.4byte	0
+ 2573 0118 00000000 		.4byte	0
+ 2574              	.LLST8:
+ 2575 011c 46000000 		.4byte	.LVL77
+ 2576 0120 51000000 		.4byte	.LVL78-1
+ 2577 0124 0100     		.2byte	0x1
+ 2578 0126 50       		.byte	0x50
+ 2579 0127 00000000 		.4byte	0
+ 2580 012b 00000000 		.4byte	0
+ 2581              	.LLST9:
+ 2582 012f 62000000 		.4byte	.LVL81
+ 2583 0133 66000000 		.4byte	.LVL82
+ 2584 0137 0100     		.2byte	0x1
+ 2585 0139 50       		.byte	0x50
+ 2586 013a 66000000 		.4byte	.LVL82
+ 2587 013e 92000000 		.4byte	.LVL89
+ 2588 0142 0100     		.2byte	0x1
+ 2589 0144 56       		.byte	0x56
+ 2590 0145 00000000 		.4byte	0
+ 2591 0149 00000000 		.4byte	0
+ 2592              	.LLST10:
+ 2593 014d 6C000000 		.4byte	.LVL84
+ 2594 0151 6E000000 		.4byte	.LVL85
+ 2595 0155 0100     		.2byte	0x1
+ 2596 0157 50       		.byte	0x50
+ 2597 0158 6E000000 		.4byte	.LVL85
+ 2598 015c 92000000 		.4byte	.LVL89
+ 2599 0160 0100     		.2byte	0x1
+ 2600 0162 55       		.byte	0x55
+ 2601 0163 00000000 		.4byte	0
+ARM GAS  C:\Users\KhSof\AppData\Local\Temp\ccNilIUG.s 			page 52
+
+
+ 2602 0167 00000000 		.4byte	0
+ 2603              	.LLST11:
+ 2604 016b DE000000 		.4byte	.LVL95
+ 2605 016f E1000000 		.4byte	.LVL96-1
+ 2606 0173 0100     		.2byte	0x1
+ 2607 0175 50       		.byte	0x50
+ 2608 0176 00000000 		.4byte	0
+ 2609 017a 00000000 		.4byte	0
+ 2610              		.section	.debug_aranges,"",%progbits
+ 2611 0000 4C000000 		.4byte	0x4c
+ 2612 0004 0200     		.2byte	0x2
+ 2613 0006 00000000 		.4byte	.Ldebug_info0
+ 2614 000a 04       		.byte	0x4
+ 2615 000b 00       		.byte	0
+ 2616 000c 0000     		.2byte	0
+ 2617 000e 0000     		.2byte	0
+ 2618 0010 00000000 		.4byte	.LFB67
+ 2619 0014 64000000 		.4byte	.LFE67-.LFB67
+ 2620 0018 00000000 		.4byte	.LFB64
+ 2621 001c 28000000 		.4byte	.LFE64-.LFB64
+ 2622 0020 00000000 		.4byte	.LFB65
+ 2623 0024 34000000 		.4byte	.LFE65-.LFB65
+ 2624 0028 00000000 		.4byte	.LFB68
+ 2625 002c 78000000 		.4byte	.LFE68-.LFB68
+ 2626 0030 00000000 		.4byte	.LFB66
+ 2627 0034 18000000 		.4byte	.LFE66-.LFB66
+ 2628 0038 00000000 		.4byte	.LFB69
+ 2629 003c 78010000 		.4byte	.LFE69-.LFB69
+ 2630 0040 00000000 		.4byte	.LFB70
+ 2631 0044 28010000 		.4byte	.LFE70-.LFB70
+ 2632 0048 00000000 		.4byte	0
+ 2633 004c 00000000 		.4byte	0
+ 2634              		.section	.debug_ranges,"",%progbits
+ 2635              	.Ldebug_ranges0:
+ 2636 0000 00000000 		.4byte	.LFB67
+ 2637 0004 64000000 		.4byte	.LFE67
+ 2638 0008 00000000 		.4byte	.LFB64
+ 2639 000c 28000000 		.4byte	.LFE64
+ 2640 0010 00000000 		.4byte	.LFB65
+ 2641 0014 34000000 		.4byte	.LFE65
+ 2642 0018 00000000 		.4byte	.LFB68
+ 2643 001c 78000000 		.4byte	.LFE68
+ 2644 0020 00000000 		.4byte	.LFB66
+ 2645 0024 18000000 		.4byte	.LFE66
+ 2646 0028 00000000 		.4byte	.LFB69
+ 2647 002c 78010000 		.4byte	.LFE69
+ 2648 0030 00000000 		.4byte	.LFB70
+ 2649 0034 28010000 		.4byte	.LFE70
+ 2650 0038 00000000 		.4byte	0
+ 2651 003c 00000000 		.4byte	0
+ 2652              		.section	.debug_line,"",%progbits
+ 2653              	.Ldebug_line0:
+ 2654 0000 0C030000 		.section	.debug_str,"MS",%progbits,1
+ 2654      02001A02 
+ 2654      00000201 
+ 2654      FB0E0D00 
+ 2654      01010101 
+ARM GAS  C:\Users\KhSof\AppData\Local\Temp\ccNilIUG.s 			page 53
+
+
+ 2655              	.LASF70:
+ 2656 0000 7374726E 		.ascii	"strncpy\000"
+ 2656      63707900 
+ 2657              	.LASF56:
+ 2658 0008 54696D65 		.ascii	"Timer_ReadStatusRegister\000"
+ 2658      725F5265 
+ 2658      61645374 
+ 2658      61747573 
+ 2658      52656769 
+ 2659              	.LASF37:
+ 2660 0021 72784275 		.ascii	"rxBuffer\000"
+ 2660      66666572 
+ 2660      00
+ 2661              	.LASF2:
+ 2662 002a 73686F72 		.ascii	"short int\000"
+ 2662      7420696E 
+ 2662      7400
+ 2663              	.LASF49:
+ 2664 0034 55415254 		.ascii	"UART_ReadRxStatus\000"
+ 2664      5F526561 
+ 2664      64527853 
+ 2664      74617475 
+ 2664      7300
+ 2665              	.LASF74:
+ 2666 0046 6D61696E 		.ascii	"main\000"
+ 2666      00
+ 2667              	.LASF46:
+ 2668 004b 74617267 		.ascii	"targetDistanceCm\000"
+ 2668      65744469 
+ 2668      7374616E 
+ 2668      6365436D 
+ 2668      00
+ 2669              	.LASF4:
+ 2670 005c 5F5F7569 		.ascii	"__uint16_t\000"
+ 2670      6E743136 
+ 2670      5F7400
+ 2671              	.LASF62:
+ 2672 0067 7374726E 		.ascii	"strncmp\000"
+ 2672      636D7000 
+ 2673              	.LASF48:
+ 2674 006f 55415254 		.ascii	"UART_GetChar\000"
+ 2674      5F476574 
+ 2674      43686172 
+ 2674      00
+ 2675              	.LASF58:
+ 2676 007c 55415254 		.ascii	"UART_PutString\000"
+ 2676      5F507574 
+ 2676      53747269 
+ 2676      6E6700
+ 2677              	.LASF12:
+ 2678 008b 75696E74 		.ascii	"uint8_t\000"
+ 2678      385F7400 
+ 2679              	.LASF15:
+ 2680 0093 75696E74 		.ascii	"uint8\000"
+ 2680      3800
+ 2681              	.LASF29:
+ 2682 0099 656E6450 		.ascii	"endPtr\000"
+ARM GAS  C:\Users\KhSof\AppData\Local\Temp\ccNilIUG.s 			page 54
+
+
+ 2682      747200
+ 2683              	.LASF51:
+ 2684 00a0 50696E5F 		.ascii	"Pin_IN2_Write\000"
+ 2684      494E325F 
+ 2684      57726974 
+ 2684      6500
+ 2685              	.LASF16:
+ 2686 00ae 666C6F61 		.ascii	"float\000"
+ 2686      7400
+ 2687              	.LASF9:
+ 2688 00b4 6C6F6E67 		.ascii	"long long int\000"
+ 2688      206C6F6E 
+ 2688      6720696E 
+ 2688      7400
+ 2689              	.LASF57:
+ 2690 00c2 436F756E 		.ascii	"Counter_ReadCounter\000"
+ 2690      7465725F 
+ 2690      52656164 
+ 2690      436F756E 
+ 2690      74657200 
+ 2691              	.LASF55:
+ 2692 00d6 50574D5F 		.ascii	"PWM_WriteCompare2\000"
+ 2692      57726974 
+ 2692      65436F6D 
+ 2692      70617265 
+ 2692      3200
+ 2693              	.LASF18:
+ 2694 00e8 63686172 		.ascii	"char\000"
+ 2694      00
+ 2695              	.LASF67:
+ 2696 00ed 54696D65 		.ascii	"Timer_Start\000"
+ 2696      725F5374 
+ 2696      61727400 
+ 2697              	.LASF7:
+ 2698 00f9 6C6F6E67 		.ascii	"long int\000"
+ 2698      20696E74 
+ 2698      00
+ 2699              	.LASF53:
+ 2700 0102 50696E5F 		.ascii	"Pin_IN4_Write\000"
+ 2700      494E345F 
+ 2700      57726974 
+ 2700      6500
+ 2701              	.LASF20:
+ 2702 0110 73697A65 		.ascii	"sizetype\000"
+ 2702      74797065 
+ 2702      00
+ 2703              	.LASF1:
+ 2704 0119 756E7369 		.ascii	"unsigned char\000"
+ 2704      676E6564 
+ 2704      20636861 
+ 2704      7200
+ 2705              	.LASF69:
+ 2706 0127 6973725F 		.ascii	"isr_Timer_StartEx\000"
+ 2706      54696D65 
+ 2706      725F5374 
+ 2706      61727445 
+ 2706      7800
+ARM GAS  C:\Users\KhSof\AppData\Local\Temp\ccNilIUG.s 			page 55
+
+
+ 2707              	.LASF3:
+ 2708 0139 5F5F7569 		.ascii	"__uint8_t\000"
+ 2708      6E74385F 
+ 2708      7400
+ 2709              	.LASF66:
+ 2710 0143 436F756E 		.ascii	"Counter_Start\000"
+ 2710      7465725F 
+ 2710      53746172 
+ 2710      7400
+ 2711              	.LASF54:
+ 2712 0151 50574D5F 		.ascii	"PWM_WriteCompare1\000"
+ 2712      57726974 
+ 2712      65436F6D 
+ 2712      70617265 
+ 2712      3100
+ 2713              	.LASF23:
+ 2714 0163 4D6F746F 		.ascii	"Motors_Forward\000"
+ 2714      72735F46 
+ 2714      6F727761 
+ 2714      726400
+ 2715              	.LASF61:
+ 2716 0172 736E7072 		.ascii	"snprintf\000"
+ 2716      696E7466 
+ 2716      00
+ 2717              	.LASF19:
+ 2718 017b 6C6F6E67 		.ascii	"long double\000"
+ 2718      20646F75 
+ 2718      626C6500 
+ 2719              	.LASF34:
+ 2720 0187 74656C65 		.ascii	"teleMsg\000"
+ 2720      4D736700 
+ 2721              	.LASF42:
+ 2722 018f 7374616C 		.ascii	"stallTicks\000"
+ 2722      6C546963 
+ 2722      6B7300
+ 2723              	.LASF38:
+ 2724 019a 7278496E 		.ascii	"rxIndex\000"
+ 2724      64657800 
+ 2725              	.LASF0:
+ 2726 01a2 7369676E 		.ascii	"signed char\000"
+ 2726      65642063 
+ 2726      68617200 
+ 2727              	.LASF10:
+ 2728 01ae 6C6F6E67 		.ascii	"long long unsigned int\000"
+ 2728      206C6F6E 
+ 2728      6720756E 
+ 2728      7369676E 
+ 2728      65642069 
+ 2729              	.LASF11:
+ 2730 01c5 756E7369 		.ascii	"unsigned int\000"
+ 2730      676E6564 
+ 2730      20696E74 
+ 2730      00
+ 2731              	.LASF13:
+ 2732 01d2 75696E74 		.ascii	"uint16_t\000"
+ 2732      31365F74 
+ 2732      00
+ARM GAS  C:\Users\KhSof\AppData\Local\Temp\ccNilIUG.s 			page 56
+
+
+ 2733              	.LASF41:
+ 2734 01db 69734D6F 		.ascii	"isMoving\000"
+ 2734      76696E67 
+ 2734      00
+ 2735              	.LASF33:
+ 2736 01e4 6C6F6361 		.ascii	"localCmd\000"
+ 2736      6C436D64 
+ 2736      00
+ 2737              	.LASF47:
+ 2738 01ed 74617267 		.ascii	"targetPulses\000"
+ 2738      65745075 
+ 2738      6C736573 
+ 2738      00
+ 2739              	.LASF30:
+ 2740 01fa 64697374 		.ascii	"dist\000"
+ 2740      00
+ 2741              	.LASF59:
+ 2742 01ff 436F756E 		.ascii	"Counter_WriteCounter\000"
+ 2742      7465725F 
+ 2742      57726974 
+ 2742      65436F75 
+ 2742      6E746572 
+ 2743              	.LASF5:
+ 2744 0214 73686F72 		.ascii	"short unsigned int\000"
+ 2744      7420756E 
+ 2744      7369676E 
+ 2744      65642069 
+ 2744      6E7400
+ 2745              	.LASF21:
+ 2746 0227 73746174 		.ascii	"status\000"
+ 2746      757300
+ 2747              	.LASF43:
+ 2748 022e 70726576 		.ascii	"prevPulses\000"
+ 2748      50756C73 
+ 2748      657300
+ 2749              	.LASF24:
+ 2750 0239 4D6F746F 		.ascii	"Motors_Brake\000"
+ 2750      72735F42 
+ 2750      72616B65 
+ 2750      00
+ 2751              	.LASF68:
+ 2752 0246 6973725F 		.ascii	"isr_UART_StartEx\000"
+ 2752      55415254 
+ 2752      5F537461 
+ 2752      72744578 
+ 2752      00
+ 2753              	.LASF64:
+ 2754 0257 55415254 		.ascii	"UART_Start\000"
+ 2754      5F537461 
+ 2754      727400
+ 2755              	.LASF14:
+ 2756 0262 696E7433 		.ascii	"int32_t\000"
+ 2756      325F7400 
+ 2757              	.LASF45:
+ 2758 026a 64696167 		.ascii	"diagDivider\000"
+ 2758      44697669 
+ 2758      64657200 
+ARM GAS  C:\Users\KhSof\AppData\Local\Temp\ccNilIUG.s 			page 57
+
+
+ 2759              	.LASF31:
+ 2760 0276 70756C73 		.ascii	"pulses\000"
+ 2760      657300
+ 2761              	.LASF40:
+ 2762 027d 5F426F6F 		.ascii	"_Bool\000"
+ 2762      6C00
+ 2763              	.LASF73:
+ 2764 0283 443A5C6C 		.ascii	"D:\\labs\\labs_year_3\\Tu_MT\\project\\project\\pro"
+ 2764      6162735C 
+ 2764      6C616273 
+ 2764      5F796561 
+ 2764      725F335C 
+ 2765 02b0 6A656374 		.ascii	"ject.cydsn\000"
+ 2765      2E637964 
+ 2765      736E00
+ 2766              	.LASF39:
+ 2767 02bb 636D6452 		.ascii	"cmdReady\000"
+ 2767      65616479 
+ 2767      00
+ 2768              	.LASF60:
+ 2769 02c4 73747274 		.ascii	"strtof\000"
+ 2769      6F6600
+ 2770              	.LASF72:
+ 2771 02cb 6D61696E 		.ascii	"main.c\000"
+ 2771      2E6300
+ 2772              	.LASF50:
+ 2773 02d2 50696E5F 		.ascii	"Pin_IN1_Write\000"
+ 2773      494E315F 
+ 2773      57726974 
+ 2773      6500
+ 2774              	.LASF8:
+ 2775 02e0 6C6F6E67 		.ascii	"long unsigned int\000"
+ 2775      20756E73 
+ 2775      69676E65 
+ 2775      6420696E 
+ 2775      7400
+ 2776              	.LASF17:
+ 2777 02f2 646F7562 		.ascii	"double\000"
+ 2777      6C6500
+ 2778              	.LASF26:
+ 2779 02f9 63757272 		.ascii	"currentPulses\000"
+ 2779      656E7450 
+ 2779      756C7365 
+ 2779      7300
+ 2780              	.LASF22:
+ 2781 0307 4953525F 		.ascii	"ISR_UART_Handler\000"
+ 2781      55415254 
+ 2781      5F48616E 
+ 2781      646C6572 
+ 2781      00
+ 2782              	.LASF44:
+ 2783 0318 64696167 		.ascii	"diagPrintFlag\000"
+ 2783      5072696E 
+ 2783      74466C61 
+ 2783      6700
+ 2784              	.LASF6:
+ 2785 0326 5F5F696E 		.ascii	"__int32_t\000"
+ARM GAS  C:\Users\KhSof\AppData\Local\Temp\ccNilIUG.s 			page 58
+
+
+ 2785      7433325F 
+ 2785      7400
+ 2786              	.LASF52:
+ 2787 0330 50696E5F 		.ascii	"Pin_IN3_Write\000"
+ 2787      494E335F 
+ 2787      57726974 
+ 2787      6500
+ 2788              	.LASF63:
+ 2789 033e 73747263 		.ascii	"strcmp\000"
+ 2789      6D7000
+ 2790              	.LASF65:
+ 2791 0345 50574D5F 		.ascii	"PWM_Start\000"
+ 2791      53746172 
+ 2791      7400
+ 2792              	.LASF35:
+ 2793 034f 61637475 		.ascii	"actualDist\000"
+ 2793      616C4469 
+ 2793      737400
+ 2794              	.LASF28:
+ 2795 035a 50726F63 		.ascii	"Process_Command\000"
+ 2795      6573735F 
+ 2795      436F6D6D 
+ 2795      616E6400 
+ 2796              	.LASF27:
+ 2797 036a 44697374 		.ascii	"Distance_Reset\000"
+ 2797      616E6365 
+ 2797      5F526573 
+ 2797      657400
+ 2798              	.LASF36:
+ 2799 0379 49544D5F 		.ascii	"ITM_RxBuffer\000"
+ 2799      52784275 
+ 2799      66666572 
+ 2799      00
+ 2800              	.LASF71:
+ 2801 0386 474E5520 		.ascii	"GNU C11 5.4.1 20160609 (release) [ARM/embedded-5-br"
+ 2801      43313120 
+ 2801      352E342E 
+ 2801      31203230 
+ 2801      31363036 
+ 2802 03b9 616E6368 		.ascii	"anch revision 237715] -mcpu=cortex-m3 -mthumb -g -O"
+ 2802      20726576 
+ 2802      6973696F 
+ 2802      6E203233 
+ 2802      37373135 
+ 2803 03ec 67202D66 		.ascii	"g -ffunction-sections -ffat-lto-objects\000"
+ 2803      66756E63 
+ 2803      74696F6E 
+ 2803      2D736563 
+ 2803      74696F6E 
+ 2804              	.LASF25:
+ 2805 0414 4953525F 		.ascii	"ISR_Timer_Handler\000"
+ 2805      54696D65 
+ 2805      725F4861 
+ 2805      6E646C65 
+ 2805      7200
+ 2806              	.LASF32:
+ 2807 0426 72657673 		.ascii	"revs\000"
+ARM GAS  C:\Users\KhSof\AppData\Local\Temp\ccNilIUG.s 			page 59
+
+
+ 2807      00
+ 2808              		.ident	"GCC: (GNU Tools for ARM Embedded Processors) 5.4.1 20160609 (release) [ARM/embedded-5-bran

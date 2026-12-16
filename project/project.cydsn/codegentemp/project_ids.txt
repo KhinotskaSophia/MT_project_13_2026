@@ -1,0 +1,6 @@
+D:\labs\labs_year_3\Tu_MT\project\project\project.cydsn\project.cyprj|a4ea5d0d-60af-4db0-a8c0-798d942dcd91
+D:\Programs\PSoC Creator\4.4\PSoC Creator\psoc\content\default\CyAnnotationLibrary\CyAnnotationLibrary.cylib\CyAnnotationLibrary.cyprj|4b6691ec-b763-43a5-b3ee-6c3d8da256fc
+C:\Users\KhSof\Documents\PSoC Creator\4.4\Downloads ( 4.4).cylib\Downloads ( 4.4).cyprj|c22e8e50-34de-41c4-8b0a-686e56c0b402
+D:\Programs\PSoC Creator\4.4\PSoC Creator\psoc\content\cycomponentlibraryupdates\CyComponentLibraryUpdates.cylib\CyComponentLibraryUpdates.cyprj|cf37433f-9dff-417f-86e7-d723cf2d7803
+D:\Programs\PSoC Creator\4.4\PSoC Creator\psoc\content\cycomponentlibrary\CyComponentLibrary.cylib\CyComponentLibrary.cyprj|2cd9a0b0-d6be-4627-836f-dc03d5768cef
+D:\Programs\PSoC Creator\4.4\PSoC Creator\psoc\content\cyprimitives\CyPrimitives.cylib\CyPrimitives.cyprj|1507403b-4f70-4b1d-9730-730f19bf8542
